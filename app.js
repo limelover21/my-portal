@@ -1156,8 +1156,9 @@ function famPresenters(w) {
   const wk = Math.round(parse(w).getTime() / 6048e5), n = list.length;
   return { unit: P.unit || 'day', skip, list, at: i => n ? list[(((i + (P.shift || 0) + wk) % n) + n) % n] : null };
 }
+const famTalkWeek = () => { if (famWeek && Fam.weeks[famWeek]) return famWeek; return Object.keys(Fam.weeks).sort().filter(k => addDays(k, 7) <= today()).pop() || famWeekId(); };
 function famTalk() {
-  const w = famWeekId(); if (!w) return noWeek();
+  const w = famTalkWeek(); if (!w) return noWeek();
   const W = Fam.weeks[w], ds = famDays(w), ms = famMembers(), R = famPresenters(w), rv = famRv() !== 'never';
   let slot = 0; const plan = [];
   const body = ds.map(d => { const D = W.days[d], dp = R.unit === 'day' ? R.at(slot++) : null; if (dp) plan.push([d, dp]);
@@ -1171,7 +1172,7 @@ function famTalk() {
   const who = {}; plan.forEach(([x, m]) => (who[m] = who[m] || []).push(x.replace('요일', '')));
   const ctl = Fam.admin ? `<div class="noprint"><div class="pills"><span class="muted" style="align-self:center">나누기</span>${[['day', '요일별'], ['q', '문항별']].map(([k, n]) => `<button data-act="famunit" data-k="${k}" aria-pressed="${R.unit === k}">${n}</button>`).join('')}<button data-act="famshift">순서 한 칸 돌리기</button></div>
     <div class="pills"><span class="muted" style="align-self:center">발표하는 사람</span>${ms.map(([m, o]) => `<button data-act="famskip" data-id="${esc(m)}" aria-pressed="${!R.skip.includes(m)}">${esc(o.name)}</button>`).join('')}</div></div>` : '';
-  return `<div class="talk"><section class="card"><div class="hd"><div><h2>주일 발표 · ${md(w)} 주보</h2><span class="muted">한 주 동안 적은 답을 한 번에 봅니다 · 발표 순서는 매주 자동으로 돌아갑니다</span></div>
+  return `<div class="talk"><section class="card"><div class="hd"><div><h2>주일 발표 · ${md(w)} 주보 숙제</h2><span class="muted">한 주 동안 적은 답을 한 번에 봅니다 · 발표 순서는 매주 자동으로 돌아갑니다</span><div class="noprint" style="margin-top:6px">${famWeekSel(w)}</div></div>
       <div class="row2 noprint">${rv ? `<button class="btn sm${famOpen.tall ? ' on' : ''}" data-act="famopen" data-k="tall">정답 모두 펼치기</button>` : ''}<button class="btn sm" data-act="famfull">전체 화면</button><button class="btn sm" data-act="famprint">인쇄·PDF</button></div></div>
     <ul>${R.list.map(m => `<li class="li"><span class="tx"><span class="t">${chipOf(m)} ${esc((who[m] || []).join(', ') || '이번 주 발표 없음')}</span></span><small class="muted">숙제 ${ds.filter(d => famDayDone(w, m, d)).length}/${ds.length}</small></li>`).join('')}</ul>${ctl}</section>
     ${body}
