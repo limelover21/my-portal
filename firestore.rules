@@ -1,0 +1,55 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1) 내 개인 데이터(일기·기도·할 일 등): 본인만 읽고 씁니다.
+    //    아래 메일 주소 두 곳을 본인 구글 메일로 바꾸세요.
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email == "내메일@gmail.com"
+        && request.auth.token.email_verified == true;
+    }
+
+    // 2) 우리 가족 숙제방: 관리자(나)가 승인한 가족만 들어옵니다.
+    match /families/{fid} {
+      function signed() { return request.auth != null; }
+      function fam() { return get(/databases/$(database)/documents/families/$(fid)).data; }
+      function isAdmin() { return signed() && fam().admin == request.auth.uid; }
+      function isMember() { return signed() && request.auth.uid in fam().uids; }
+
+      allow read: if signed() && request.auth.uid in resource.data.uids;
+      allow create: if signed() && request.auth.token.email == "내메일@gmail.com"
+        && request.resource.data.admin == request.auth.uid;
+      allow update: if signed() && resource.data.admin == request.auth.uid
+        && request.resource.data.admin == resource.data.admin;
+      allow delete: if signed() && resource.data.admin == request.auth.uid;
+
+      // 이번 주 숙제와 정답: 가족은 읽기만, 관리자만 보냄
+      match /weeks/{w} {
+        allow read: if isMember();
+        allow write: if isAdmin();
+      }
+      // 각자의 답: 가족은 함께 보고, 자기 답만 씁니다 (관리자는 계정 없는 가족 대신 적기 가능)
+      match /answers/{a} {
+        allow read: if isMember();
+        allow create, update: if isAdmin() || (isMember()
+          && request.resource.data.mid == request.auth.uid
+          && a == request.resource.data.week + '_' + request.auth.uid);
+        allow delete: if isAdmin();
+      }
+      // 가족 기도제목: 자기 제목만 올리고 고침, "기도했어요" 표시는 누구나
+      match /prayers/{p} {
+        allow read: if isMember();
+        allow create: if isAdmin() || (isMember() && request.resource.data.mid == request.auth.uid);
+        allow update: if isAdmin() || (isMember() && (resource.data.mid == request.auth.uid
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pray'])));
+        allow delete: if isAdmin() || (isMember() && resource.data.mid == request.auth.uid);
+      }
+      // 들어오기 요청: 본인이 요청, 관리자가 승인·거절
+      match /joins/{u} {
+        allow create: if signed() && request.auth.uid == u;
+        allow read, delete: if signed() && (request.auth.uid == u || isAdmin());
+      }
+    }
+  }
+}
