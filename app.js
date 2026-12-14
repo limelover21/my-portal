@@ -1011,7 +1011,7 @@ function fHw() {
   const hasKey = !!localStorage.getItem('myportal-ak');
   return `<div class="pills">${ds.map(d => `<button data-act="hwday" data-k="${d}" aria-pressed="${d === hwDay}">${hwDone(h, d) ? '✓ ' : ''}${d.replace('요일', '')}</button>`).join('')}</div>
   <div class="g2 wide"><section class="card">
-    <div class="hd"><div><h2>${hwDay} · ${esc(D.range)}</h2><span class="muted">${D.qs.length}문항 · 내 답을 먼저 적고, 답 확인으로 비교하세요</span></div>
+    <div class="hd"><div><h2>${hwDay} · ${esc(D.range)}</h2><span class="muted">${D.qs.length}문항 · 내 답을 먼저 적고, 답 확인으로 비교하세요${famMineOk() && Fam.weeks[h.date] ? ' · 가족방 내 답과 자동으로 같이 저장됩니다' : ''}</span></div>
       <button class="btn${hwDone(h, hwDay) ? ' on' : ''}" data-act="hwdone">${hwDone(h, hwDay) ? '완료 ✓' : '오늘 숙제 완료'}</button></div>
     ${D.qs.map((q, i) => { const k = hwDay + '-' + i, open = hwShow[k]; return `<div class="phr"><div class="m" style="color:var(--ink);font-weight:600">${i + 1}. ${esc(q.q)}</div>
       <textarea id="my-${k}" rows="2" style="margin-top:8px" placeholder="내 답을 먼저 적어 보세요" aria-label="내 답">${esc((h.mine || {})[k] || '')}</textarea>
@@ -1095,7 +1095,7 @@ function famSet(doc) { doc = clean(doc); Fam.doc = doc; if (Store.mode === 'loca
 function famInit() {
   if (Store.mode === 'local') {
     try { const o = JSON.parse(localStorage.getItem(FKEY) || 'null'); if (o && o.doc) Object.assign(Fam, o, { state: 'ready', admin: true, me: 'me' }); } catch (e) {}
-    if (!Fam.act) Fam.act = 'me'; if (Fam.state === 'ready') famStats(); return;
+    if (!Fam.act) Fam.act = 'me'; if (Fam.state === 'ready') { famStats(); famMerge(); } return;
   }
   if (Store.member) return;
   const fid = (S.settings.family || {}).id; if (fid && Store.mode === 'cloud' && Fam.id !== fid) famListen(fid, true);
@@ -1111,7 +1111,7 @@ function famListen(fid, admin) {
     if (!admin && Store.mode === 'member' && Store.personal !== 'trying' && Store.personal !== 'on') memberPersonal();
     if (admin && first) famBackfill();
     if (!Fam.doc.members[Fam.act]) Fam.act = Fam.me;
-    if (first) { setTimeout(famStats, 1500); ['weeks', 'answers', 'prayers', 'stats'].concat(admin ? ['joins'] : []).forEach(c => Fam.offs.push(r.collection(c).onSnapshot(q => { const o = {}; q.forEach(d => { o[d.id] = d.data(); }); Fam[c] = o; render(); }, e => console.warn(c, e.code)))); }
+    if (first) { setTimeout(famStats, 1500); ['weeks', 'answers', 'prayers', 'stats'].concat(admin ? ['joins'] : []).forEach(c => Fam.offs.push(r.collection(c).onSnapshot(q => { const o = {}; q.forEach(d => { o[d.id] = d.data(); }); Fam[c] = o; if (c === 'answers' || c === 'weeks') famMerge(); render(); }, e => console.warn(c, e.code)))); }
     render();
   }, e => { if (admin) { Fam.state = 'error'; toast('가족방을 열지 못했습니다: ' + e.code); render(); } else famWait(fid); }));
 }
@@ -1340,7 +1340,7 @@ async function famAction(a, id, k, b) {
       catch (e) { toast('요청하지 못했습니다: ' + (e.code || e.message)); } return true; }
     case 'famsub': { const w = famWeekId(), m = Fam.act, A = famAns(w, m), on = !A.done[k];
       document.querySelectorAll('textarea[id^="fa-"]').forEach(t => { A.a[t.id.slice(3)] = t.value; });
-      famPut('answers', w + '_' + m, { ...A, mid: m, week: w, done: { ...A.done, [k]: on }, at: Date.now() }); if (on) toast(famM(m).name + ' · ' + k + ' 숙제를 제출했습니다'); return true; }
+      famPut('answers', w + '_' + m, { ...A, mid: m, week: w, done: { ...A.done, [k]: on }, at: Date.now() }); famToHw(w, m, filled(A.a), { [k]: on }); if (on) toast(famM(m).name + ' · ' + k + ' 숙제를 제출했습니다'); return true; }
     case 'famptadd': { const t = val('famPt'); if (!t) { $('famPt').focus(); return true; } famPut('prayers', uid(), { mid: Fam.act, text: t, since: today(), answered: '', pray: {}, at: Date.now() }); toast('기도제목을 올렸습니다'); return true; }
     case 'famprayed': { const p = Fam.prayers[id], t = today(), d = { ...((p.pray || {})[t] || {}) }; if (d[Fam.act]) delete d[Fam.act]; else d[Fam.act] = true; famPut('prayers', id, { ...p, pray: { ...(p.pray || {}), [t]: d } }); return true; }
     case 'famans': { const p = Fam.prayers[id]; famPut('prayers', id, { ...p, answered: today() }); toast('응답 기록으로 옮겼습니다. 감사합니다'); return true; }
@@ -1363,9 +1363,41 @@ async function famAction(a, id, k, b) {
   }
   return false;
 }
+/* 관리자 본인: 개인 숙제장(신앙→숙제)과 가족방 내 답을 자동으로 맞춥니다 (같은 주보 날짜일 때만) */
+const famMineOk = () => !isMem() && (Store.mode === 'cloud' || Store.mode === 'local') && Fam.state === 'ready' && !!Fam.doc && !!Fam.me;
+const filled = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => String(v || '').trim()));
+function hwToFam(id, pa, pd) {
+  if (!famMineOk() || !Fam.weeks[id]) return;
+  const m = Fam.me, A = famAns(id, m);
+  famPut('answers', id + '_' + m, { ...A, mid: m, week: id, a: { ...A.a, ...pa }, done: { ...A.done, ...pd }, at: Date.now() });
+}
+function famToHw(w, m, pa, pd) {
+  if (m !== Fam.me || !famMineOk() || !S.hw[w]) return;
+  const h = S.hw[w]; put('hw', w, { ...h, mine: { ...(h.mine || {}), ...pa }, done: { ...(h.done || {}), ...pd } });
+}
+let famMergeT = null;
+function famMerge() {
+  clearTimeout(famMergeT); famMergeT = setTimeout(() => {
+    if (!famMineOk()) return;
+    Object.keys(Fam.weeks).forEach(w => {
+      const h = S.hw[w]; if (!h) return;
+      const A = famAns(w, Fam.me), a = { ...A.a }, mine = { ...(h.mine || {}) }, d = { ...A.done }, hd = { ...(h.done || {}) };
+      let fc = false, hc = false;
+      new Set([...Object.keys(a), ...Object.keys(mine)]).forEach(k => {
+        const x = String(a[k] || '').trim(), y = String(mine[k] || '').trim();
+        if (!x && y) { a[k] = mine[k]; fc = true; } else if (x && !y) { mine[k] = a[k]; hc = true; }
+      });
+      new Set([...Object.keys(d), ...Object.keys(hd)]).forEach(k => {
+        if (d[k] === undefined && hd[k] !== undefined) { d[k] = hd[k]; fc = true; } else if (hd[k] === undefined && d[k] !== undefined) { hd[k] = d[k]; hc = true; }
+      });
+      if (fc) famPut('answers', w + '_' + Fam.me, { ...A, mid: Fam.me, week: w, a, done: d, at: Date.now() });
+      if (hc) put('hw', w, { ...h, mine, done: hd });
+    });
+  }, 800);
+}
 function famChange(e) {
   const t = e.target;
-  if (t.id && t.id.startsWith('fa-')) { const w = famWeekId(), m = Fam.act, A = famAns(w, m); famPut('answers', w + '_' + m, { ...A, mid: m, week: w, a: { ...A.a, [t.id.slice(3)]: t.value }, at: Date.now() }); return true; }
+  if (t.id && t.id.startsWith('fa-')) { const w = famWeekId(), m = Fam.act, A = famAns(w, m); famPut('answers', w + '_' + m, { ...A, mid: m, week: w, a: { ...A.a, [t.id.slice(3)]: t.value }, at: Date.now() }); famToHw(w, m, { [t.id.slice(3)]: t.value }, {}); return true; }
   if (t.id === 'famWk') { famWeek = t.value; famDay = null; render(); return true; }
   return false;
 }
@@ -1553,7 +1585,7 @@ document.addEventListener('click', async e => {
     case 'hwshow': hwShow[k] = !hwShow[k]; render(); break;
     case 'hwmark': { const h = HW(), id = h.date, mk = { ...(h.mark || {}), [k]: b.dataset.v }; put('hw', id, { ...h, mark: mk });
       if (b.dataset.v === 'again') { const [d, i] = k.split('-'), q = h.days[d].qs[+i]; const n = addCards('bible', [[q.q, (q.verses || []).map(v => v.ref).join(', '), '', q.sum || '']]); if (n) toast('복습 카드에 담았습니다'); } break; }
-    case 'hwdone': { const h = HW(), on = !hwDone(h, hwDay); put('hw', h.date, { ...h, done: { ...(h.done || {}), [hwDay]: on } }); if (on) toast('오늘 숙제를 마쳤습니다'); break; }
+    case 'hwdone': { const h = HW(), on = !hwDone(h, hwDay); document.querySelectorAll('textarea[id^="my-"]').forEach(t => { h.mine = { ...(h.mine || {}), [t.id.slice(3)]: t.value }; }); put('hw', h.date, { ...h, done: { ...(h.done || {}), [hwDay]: on } }); hwToFam(h.date, filled(h.mine), { [hwDay]: on }); if (on) toast(Fam.weeks[h.date] && famMineOk() ? '오늘 숙제를 마쳤습니다 · 가족방에도 제출했습니다' : '오늘 숙제를 마쳤습니다'); break; }
     case 'hwcopy': copy(hwPrompt(k)); break;
     case 'askc': askClaude(k); break;
     case 'anssave': { const a = parseAnswers($('ansPaste').value); if (!a) { toast('### 주일 (…) 처럼 요일이 있는 답을 붙여 넣어 주세요'); break; } if (!Object.values(a.days).some(d => d.qs.length)) { toast('요일은 찾았지만 질문을 못 찾았습니다. 제미나이 답 아래의 "복사" 버튼으로 복사해 넣어 주세요'); break; } const r = saveAnswers(a); $('ansPaste').value = ''; faithTab = 'hw'; toast(`답 ${r.n}개를 저장했습니다`); render(); break; }
@@ -1615,7 +1647,7 @@ document.addEventListener('change', e => {
   if (famChange(e)) return;
   if (e.target.dataset && e.target.dataset.phup) { phUpload(e.target); return; }
   if (['bLine', 'bReview', 'bShare'].includes(e.target.id) && bookSel) { bookReviewSave({}, true); return; }
-  if (e.target.id && e.target.id.startsWith('my-')) { const h = HW(), k = e.target.id.slice(3); put('hw', h.date, { ...h, mine: { ...(h.mine || {}), [k]: e.target.value } }); }
+  if (e.target.id && e.target.id.startsWith('my-')) { const h = HW(), k = e.target.id.slice(3); put('hw', h.date, { ...h, mine: { ...(h.mine || {}), [k]: e.target.value } }); hwToFam(h.date, { [k]: e.target.value }, {}); }
   if (e.target.id === 'jUp') { const f = e.target.files[0]; if (f) f.arrayBuffer().then(buf => { Inbox.put('files', { id: Date.now() + '-' + f.name, name: f.name, type: f.type, size: f.size, at: Date.now(), data: buf.slice(0) }).then(loadFiles); importJuboFile(buf, f.name); }); e.target.value = ''; }
   if (e.target.id === 'fUp') { (async () => { const at = Date.now(); let n = 0; for (const f of e.target.files) { await Inbox.put('files', { id: at + '-' + n + '-' + f.name, name: f.name, type: f.type, size: f.size, at, data: await f.arrayBuffer() }); n++; } e.target.value = ''; await loadFiles(); toast(n + '개 파일을 올렸습니다'); })().catch(err => toast('파일을 저장하지 못했습니다: ' + err.message)); }
   if (e.target.id === 'bSt') { const bk = S.books[bookSel], st = e.target.value; put('books', bookSel, { ...bk, status: st, finished: st === 'done' ? (bk.finished || today()) : '' }); }
