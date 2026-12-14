@@ -1000,7 +1000,7 @@ async function famWait(fid) {
 }
 function famCreate(name) {
   const me = Store.mode === 'local' ? 'me' : Store.uid, myName = (S.settings.profile || {}).name || '나';
-  const doc = { name, admin: me, uids: [me], members: { [me]: { name: myName, acct: Store.mode !== 'local', order: 0, color: FCOLORS[0] } }, created: Date.now() };
+  const doc = { name, admin: me, uids: [me], members: { [me]: { name: myName, acct: Store.mode !== 'local', order: 0, color: FCOLORS[0] } }, reveal: 'verse', created: Date.now() };
   if (Store.mode === 'local') { Object.assign(Fam, { id: 'local', doc, weeks: {}, answers: {}, prayers: {}, state: 'ready', admin: true, me, act: me }); famLocalSave(); famPublish(true); render(); toast('가족방을 만들었습니다'); return; }
   const id = Store.fs.collection('families').doc().id;
   Store.fs.collection('families').doc(id).set(doc).then(() => { put('settings', 'family', { id }); famListen(id, true); famPublish(true); toast('가족방을 만들었습니다. 관리에서 가족을 초대하세요'); })
@@ -1056,21 +1056,23 @@ function famWeekSel(w) {
   return `<select id="famWk" aria-label="주간">${ks.slice(0, 12).map(k => `<option value="${k}"${k === w ? ' selected' : ''}>${md(k)} 주보</option>`).join('')}</select>`;
 }
 const noWeek = () => `<section class="card"><h2>아직 이번 주 숙제가 없습니다</h2><p class="muted">${Fam.admin ? '신앙 → 이번 주에서 주보를 올리면 가족에게 자동으로 갑니다. 이미 올렸다면 관리에서 "이번 주 숙제 보내기"를 누르세요.' : '관리자가 주보를 올리면 여기에 숙제가 나옵니다.'}</p></section>`;
-const verseHtml = q => (q.sum || (q.verses || []).length) ? `${q.sum ? `<div class="point"><b>핵심 정리</b><br>${esc(q.sum)}</div>` : ''}${(q.verses || []).map(v => `<div class="note"><b>${esc(v.ref)}</b><br>${esc(v.text)}</div>`).join('')}` : '<p class="muted">아직 정답이 들어오지 않았습니다.</p>';
+const famSunOpen = w => !!w && today() >= addDays(w, 7);
+const verseHtml = (q, noSum) => (q.sum || (q.verses || []).length) ? `${noSum && q.sum ? '<p class="muted">핵심 정리는 주일에 열립니다.</p>' : ''}${q.sum && !noSum ? `<div class="point"><b>핵심 정리</b><br>${esc(q.sum)}</div>` : ''}${(q.verses || []).map(v => `<div class="note"><b>${esc(v.ref)}</b><br>${esc(v.text)}</div>`).join('')}` : '<p class="muted">아직 정답이 들어오지 않았습니다.</p>';
 function famHw() {
   const w = famWeekId(); if (!w) return noWeek();
   const W = Fam.weeks[w], ds = famPickDay(w), D = W.days[famDay], m = Fam.act, A = famAns(w, m), sub = !!A.done[famDay];
   const others = famMembers().filter(([x]) => x !== m);
   return `<div class="hd">${famWeekSel(w)}</div><div class="pills">${ds.map(d => `<button data-act="famday" data-k="${d}" aria-pressed="${d === famDay}">${famDayDone(w, m, d) ? '✓ ' : ''}${d.replace('요일', '')}</button>`).join('')}</div>
-  <section class="card"><div class="hd"><div><h2>${famDay} · ${esc(D.range)}</h2><span class="muted">${chipOf(m)}${sub ? (famRv() === 'submit' ? '제출했습니다 · 정답과 가족 답이 열렸습니다' : '제출했습니다 · 가족 답이 열렸습니다') : famRv() === 'submit' ? '스스로 적고 제출하면 정답과 가족 답이 열립니다' : '스스로 적고 제출하면 가족 답이 열립니다'}</span></div></div>
+  <section class="card"><div class="hd"><div><h2>${famDay} · ${esc(D.range)}</h2><span class="muted">${chipOf(m)}${famRv() === 'verse' ? (sub ? '제출했습니다 · 가족 답이 열렸습니다' : '참고 구절을 읽고 스스로 적어 보세요 · 제출하면 가족 답이 열립니다') + (famSunOpen(w) ? ' · 핵심 정리도 열렸습니다' : ' · 핵심 정리는 주일에 열립니다') : sub ? (famRv() === 'submit' ? '제출했습니다 · 정답과 가족 답이 열렸습니다' : '제출했습니다 · 가족 답이 열렸습니다') : famRv() === 'submit' ? '스스로 적고 제출하면 정답과 가족 답이 열립니다' : '스스로 적고 제출하면 가족 답이 열립니다'}</span></div></div>
     ${D.qs.map((q, i) => { const k = famDay + '-' + i, ans = others.filter(([x]) => famDayDone(w, x, famDay) && (famAns(w, x).a[k] || '').trim());
       return `<div class="phr"><div class="m" style="color:var(--ink);font-weight:600">${i + 1}. ${esc(q.q)}</div>
+      ${famRv() === 'verse' && ((q.verses || []).length || q.sum) ? `<details style="margin-top:6px"><summary><b>${famSunOpen(w) ? '정답 보기' : '참고 구절'}</b></summary>${verseHtml(q, !famSunOpen(w))}</details>` : ''}
       <textarea id="fa-${k}" rows="2" style="margin-top:8px" placeholder="내 답" aria-label="${i + 1}번 내 답">${esc(A.a[k] || '')}</textarea>
       ${sub ? `${ans.length ? `<div style="margin-top:8px">${ans.map(([x]) => `<div class="note">${chipOf(x)}${esc(famAns(w, x).a[k])}</div>`).join('')}</div>` : ''}
         ${famRv() === 'submit' ? `<details style="margin-top:6px"><summary><b>정답 보기</b></summary>${verseHtml(q)}</details>` : ''}` : ''}</div>`; }).join('')}
     ${sub && famRv() === 'sunday' ? '<p class="muted" style="margin-top:8px">정답은 주일 발표 때 함께 펼쳐 봅니다.</p>' : ''}
     <div class="row2" style="margin-top:10px"><button class="btn${sub ? ' on' : ' pri'}" data-act="famsub" data-k="${famDay}">${sub ? '제출함 ✓ (다시 고치기)' : famDay + ' 숙제 제출'}</button></div>
-    ${W.memory ? `<h3>이번 주 암송구절</h3><p>${esc(W.memory)}</p>${W.memoryAns && sub && famRv() === 'submit' ? `<details><summary class="muted">정답 보기</summary><p>${esc(W.memoryAns)}</p></details>` : ''}` : ''}
+    ${W.memory ? `<h3>이번 주 암송구절</h3><p>${esc(W.memory)}</p>${W.memoryAns && ((sub && famRv() === 'submit') || (famRv() === 'verse' && famSunOpen(w))) ? `<details><summary class="muted">정답 보기</summary><p>${esc(W.memoryAns)}</p></details>` : ''}` : ''}
   </section>`;
 }
 function famShow() {
@@ -1078,10 +1080,10 @@ function famShow() {
   const W = Fam.weeks[w], ds = famPickDay(w), D = W.days[famDay], ms = famMembers(), n = D.qs.length;
   const card = (q, i) => { const k = famDay + '-' + i, got = ms.filter(([x]) => (famAns(w, x).a[k] || '').trim());
     return `<article class="short"><div class="sn">${i + 1} / ${n} · ${famDay} · ${esc(D.range)}</div><div class="sq">${esc(q.q)}</div>
-      <div class="row2"><button class="btn${famOpen[k] ? ' on' : ''}" data-act="famopen" data-k="${k}">가족 답 ${got.length}/${ms.length}</button>${famRv() !== 'never' ? `<button class="btn${famOpen[k + 'v'] ? ' on' : ' pri'}" data-act="famopen" data-k="${k}v">정답</button>` : ''}${(q.verses || []).length ? `<button class="btn" data-act="say" data-t="${esc(q.verses.map(v => v.text).join(' '))}" data-l="ko-KR">구절 듣기</button>` : ''}</div>
+      <div class="row2"><button class="btn${famOpen[k] ? ' on' : ''}" data-act="famopen" data-k="${k}">가족 답 ${got.length}/${ms.length}</button>${famRv() !== 'never' ? `<button class="btn${famOpen[k + 'v'] ? ' on' : ' pri'}" data-act="famopen" data-k="${k}v">${famRv() === 'verse' && !famSunOpen(w) ? '구절' : '정답'}</button>` : ''}${(q.verses || []).length ? `<button class="btn" data-act="say" data-t="${esc(q.verses.map(v => v.text).join(' '))}" data-l="ko-KR">구절 듣기</button>` : ''}</div>
       ${famOpen[k] ? `<div>${ms.map(([x]) => `<div class="note">${chipOf(x)}${esc(famAns(w, x).a[k] || '아직 안 적음')}</div>`).join('')}</div>` : ''}
-      ${famOpen[k + 'v'] && famRv() !== 'never' ? verseHtml(q) : ''}</article>`; };
-  const last = `<article class="short"><div class="sn">마무리</div>${W.memory ? `<div class="sq" style="font-size:20px">${esc(W.memory)}</div>${W.memoryAns && famRv() !== 'never' ? `<button class="btn${famOpen.mem ? ' on' : ''}" data-act="famopen" data-k="mem">암송구절 정답</button>${famOpen.mem ? `<p>${esc(W.memoryAns)}</p>` : ''}` : ''}` : '<div class="sq">수고했습니다</div>'}
+      ${famOpen[k + 'v'] && famRv() !== 'never' ? verseHtml(q, famRv() === 'verse' && !famSunOpen(w)) : ''}</article>`; };
+  const last = `<article class="short"><div class="sn">마무리</div>${W.memory ? `<div class="sq" style="font-size:20px">${esc(W.memory)}</div>${W.memoryAns && famRv() !== 'never' && (famRv() !== 'verse' || famSunOpen(w)) ? `<button class="btn${famOpen.mem ? ' on' : ''}" data-act="famopen" data-k="mem">암송구절 정답</button>${famOpen.mem ? `<p>${esc(W.memoryAns)}</p>` : ''}` : ''}` : '<div class="sq">수고했습니다</div>'}
     <h3>함께 기도할 제목</h3>${famPrayList(true) || '<p class="muted">아직 올라온 기도제목이 없습니다.</p>'}</article>`;
   return `<div class="hd">${famWeekSel(w)}<span class="muted">위아래로 넘기세요</span></div><div class="pills">${ds.map(d => `<button data-act="famday" data-k="${d}" aria-pressed="${d === famDay}">${d.replace('요일', '')}</button>`).join('')}</div>
     <div class="shorts" tabindex="0" aria-label="한 문제씩 보기">${D.qs.map(card).join('')}${last}</div>`;
@@ -1126,7 +1128,7 @@ function famAdmin() {
     <p class="muted">주보를 올리거나 답을 받으면 자동으로 보내집니다. 숙제를 고쳤을 때만 눌러 주세요.</p>
     <button class="btn pri" data-act="fampub">이번 주 숙제 보내기</button></section>
   <section class="card"><h2>AI 정답 공개</h2><p class="muted">내가 Claude·제미나이에게 받은 정답(핵심 정리·구절)을 가족에게 언제 보여 줄지 정합니다. 묻는 대화 내용과 API 키는 가족에게 가지 않습니다.</p>
-    <div class="pills">${[['submit', '제출하면 바로'], ['sunday', '주일 발표 때만'], ['never', '보여 주지 않음']].map(([k, n]) => `<button data-act="famreveal" data-k="${k}" aria-pressed="${famRv() === k}">${n}</button>`).join('')}</div></section>
+    <div class="pills">${[['verse', '구절은 바로 · 핵심은 주일'], ['submit', '제출하면 바로'], ['sunday', '주일 발표 때만'], ['never', '보여 주지 않음']].map(([k, n]) => `<button data-act="famreveal" data-k="${k}" aria-pressed="${famRv() === k}">${n}</button>`).join('')}</div></section>
   <section class="card"><h2>가족</h2><ul>${famMembers().map(([m, o]) => `<li class="li"><span class="tx"><span class="t">${chipOf(m)}${m === Fam.doc.admin ? '<small class="muted">관리자</small>' : ''}</span><small>${m === Fam.doc.admin ? '나 (이 포털 주인)' : o.acct ? '자기 계정으로 참여' : '이 기기에서 대신 적기'}</small></span><button class="btn sm" data-act="famren" data-id="${esc(m)}">이름</button>${m !== Fam.doc.admin ? `<button class="x" data-act="famrm" data-id="${esc(m)}" aria-label="내보내기">×</button>` : ''}</li>`).join('')}</ul>
     <h3>계정 없이 추가 (어린 자녀 등)</h3><div class="row2"><input type="text" id="famKid" placeholder="이름" aria-label="이름"><button class="btn sm" data-act="famkid">추가</button></div>
     <p class="muted" style="margin-top:6px">이 기기에서 "적는 사람"을 바꿔 가며 대신 적을 수 있습니다.</p></section>
