@@ -604,8 +604,9 @@ const hwDone = (h, d) => !!(h && h.done && h.done[d]);
 /* PDF → 글줄 묶음 */
 async function loadPdfjs() {
   if (window.pdfjsLib) return;
-  await loadScript('lib/pdf.min.js');
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
+  let dir = 'lib/';
+  try { await loadScript(dir + 'pdf.min.js'); } catch (e) { dir = ''; await loadScript('pdf.min.js'); }
+  pdfjsLib.GlobalWorkerOptions.workerSrc = dir + 'pdf.worker.min.js';
 }
 function toLines(items) {
   items.sort((a, b) => b.y - a.y || a.x - b.x);
