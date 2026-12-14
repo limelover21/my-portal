@@ -125,7 +125,7 @@ function login() {
   const p = new firebase.auth.GoogleAuthProvider();
   firebase.auth().signInWithPopup(p).catch(() => firebase.auth().signInWithRedirect(p));
 }
-function afterLoad() { applyTheme(); famInit(); Crypt.tryRemembered().then(() => { decAll(); decPrayer(); render(); }); }
+function afterLoad() { Store.loaded = true; applyTheme(); famInit(); Crypt.tryRemembered().then(() => { decAll(); decPrayer(); render(); }); }
 function onData(c) { if (c === 'settings') famInit(); if (c === 'diary') decAll(); if (c === 'prayer' || c === 'ptopics') decPrayer(); render(); }
 
 /* ───────── 일기 암호화 ───────── */
@@ -546,9 +546,9 @@ function vDiary() {
   <div class="g2"><section class="card">
     <div class="hd"><div class="row2"><button class="btn sm" data-act="dprev" aria-label="이전 날">◀</button><b>${md(sel)}</b><button class="btn sm" data-act="dnext" aria-label="다음 날">▶</button>${sel !== today() ? '<button class="btn sm" data-act="dtoday">오늘</button>' : ''}</div><span class="muted" id="dstat">${dPend ? '저장 중…' : e.updated ? '저장됨 ' + new Date(e.updated).toTimeString().slice(0, 5) : ''}</span></div>
     <div class="moods">${MOODS.map(([n, c], i) => `<button data-act="mood" data-k="${i + 1}" aria-pressed="${mood === i + 1}"><span class="dot" style="background:${c}"></span>${n}</button>`).join('')}</div>
-    ${dRead ? `<article class="paper"><div class="pdate">${md(sel)}${mood ? ` · <span class="dot" style="background:${MOODS[mood - 1][1]}"></span> ${MOODS[mood - 1][0]}` : ''}</div>${txt.trim() || (e.photos || []).length ? richText(txt, e.photos) : '<p class="muted">아직 쓴 일기가 없습니다.</p>'}</article>
+    ${dReadOf() ? `<article class="paper"><div class="pdate">${md(sel)}${mood ? ` · <span class="dot" style="background:${MOODS[mood - 1][1]}"></span> ${MOODS[mood - 1][0]}` : ''}</div>${txt.trim() || (e.photos || []).length ? richText(txt, e.photos) : '<p class="muted">아직 쓴 일기가 없습니다.</p>'}</article>
     <div class="row2" style="margin-top:10px"><button class="btn" data-act="dread">✏️ 고쳐 쓰기</button></div>` : `<textarea id="dText" rows="12" placeholder="오늘 있었던 일, 감사한 일, 내일의 다짐…" aria-label="일기">${esc(txt)}</textarea>
-    <div class="row2" style="margin:8px 0"><button class="btn sm" data-act="dread">📖 예쁘게 보기</button><span class="muted" style="font-size:13px">사진의 <b>↳ 글에 넣기</b>로 사진 자리를 정해요</span></div>
+    <div class="row2" style="margin:8px 0;flex-wrap:wrap"><button class="btn sm" data-act="dread">📖 예쁘게 보기</button><button class="btn sm" data-act="txhd" data-k="dText">■ 소제목</button>${txt.trim() ? '' : '<button class="btn sm" data-act="dtpl">틀 넣기</button>'}<span class="muted" style="font-size:13px">사진의 <b>↳ 글에 넣기</b>로 사진 자리를 정해요</span></div>
     <div class="phs">${phThumbs(e.photos, 'diary:' + sel)}${phAdd('diary:' + sel)}</div>`}
     ${S.diary[sel] || txt ? `<div class="row2" style="margin-top:14px;justify-content:flex-end"><button class="btn sm del" data-act="ddel">🗑 이 날 일기 지우기</button></div>` : ''}
   </section><section class="card"><h2>지난 일기</h2><input type="search" id="dSearch" value="${esc(diaryQ)}" placeholder="검색" aria-label="지난 일기 검색" style="width:100%;margin:10px 0">
@@ -611,6 +611,7 @@ const phThumbs = (ids, ctx) => (ids || []).map(id => { if (!PH[id]) setTimeout((
 const PHTOK = /\[사진\s*(\d+)\]/g;
 const phCaret = {};
 document.addEventListener('focusout', e => { if (e.target.id === 'dText' || e.target.id === 'bReview') phCaret[e.target.id] = e.target.selectionStart; });
+document.addEventListener('mousedown', e => { if (e.target.closest('[data-act=txhd]')) e.preventDefault(); }); // 글쓰기 칸 커서를 그대로 둠
 function phInsertAt(text, pos, toks) {
   text = text || ''; if (pos == null || pos > text.length) pos = text.length;
   const before = text.slice(0, pos), after = text.slice(pos), ins = toks.map(n => `[사진${n}]`).join('\n'), head = before + (before && !before.endsWith('\n') ? '\n' : '') + ins;
@@ -676,10 +677,14 @@ function phView(id) {
 
 /* 독서 */
 const BTPL = '■ 이 책을 고른 이유\n\n■ 기억에 남는 내용·구절\n\n■ 느낀 점\n\n■ 나에게 적용할 점\n\n■ 이런 사람에게 추천해요\n';
-let bRead = false, dRead = false;
+/* 이미 쓴 일기·독후감은 '예쁘게 보기'로 열고, 처음 쓰는 날·책은 글쓰기로 엽니다 (열 때 한 번 정하고, 쓰는 중에는 바뀌지 않음) */
+let dMode = { k: null, read: false }, bMode = { k: null, read: false };
+const hasRev = b => !!(b && ((b.review && (b.review.text || b.review.line)) || (b.photos || []).length));
+function dReadOf() { if (!Store.loaded) return !!S.diary[sel]; if (dMode.k !== sel) dMode = { k: sel, read: !!S.diary[sel] }; return dMode.read; }
+function bReadOf(id, b) { if (!Store.loaded) return hasRev(b); if (bMode.k !== id) bMode = { k: id, read: hasRev(b) }; return bMode.read; }
 function bookReview(id, b) {
   const r = b.review || {};
-  if (bRead) return `<div class="hd" style="margin-top:14px"><h3 style="margin:0">독후감 · 서평</h3><button class="btn sm" data-act="bread">✏️ 고쳐 쓰기</button></div>
+  if (bReadOf(id, b)) return `<div class="hd" style="margin-top:14px"><h3 style="margin:0">독후감 · 서평</h3><button class="btn sm" data-act="bread">✏️ 고쳐 쓰기</button></div>
     <article class="paper"><div class="pdate">${esc(b.author || '')}${r.updated ? (b.author ? ' · ' : '') + md(ymd(new Date(r.updated))) : ''}</div><h2 class="ptitle">${esc(b.title)}</h2>
       ${r.stars ? `<div class="pstars">${'★'.repeat(r.stars)}<span>${'★'.repeat(5 - r.stars)}</span></div>` : ''}
       ${r.line ? `<blockquote>${esc(r.line)}</blockquote>` : ''}
@@ -688,7 +693,7 @@ function bookReview(id, b) {
     <div class="stars" role="group" aria-label="별점">${[1, 2, 3, 4, 5].map(n => `<button data-act="bstar" data-k="${n}" aria-pressed="${(r.stars || 0) >= n}" aria-label="${n}점">★</button>`).join('')}${r.stars ? `<small class="muted">${r.stars}점</small>` : '<small class="muted">별점</small>'}</div>
     <input type="text" id="bLine" value="${esc(r.line || '')}" placeholder="한 줄 평 (예: 다시 읽고 싶은 따뜻한 책)" aria-label="한 줄 평" style="margin:6px 0">
     <textarea id="bReview" rows="8" placeholder="책을 읽고 느낀 점, 기억하고 싶은 내용, 나에게 적용할 점을 자유롭게 적어 보세요" aria-label="독후감">${esc(r.text || '')}</textarea>
-    <div class="row2" style="margin-top:6px;flex-wrap:wrap">${r.text ? '' : '<button class="btn sm" data-act="btpl">독후감 틀 넣기</button>'}<label class="muted"><input type="checkbox" id="bShare"${r.share ? ' checked' : ''}> 가족방에 독후감 보여 주기</label><button class="btn sm pri" data-act="brsave" style="margin-left:auto">저장</button></div>
+    <div class="row2" style="margin-top:6px;flex-wrap:wrap"><button class="btn sm" data-act="txhd" data-k="bReview">■ 소제목</button>${r.text ? '' : '<button class="btn sm" data-act="btpl">독후감 틀 넣기</button>'}<label class="muted"><input type="checkbox" id="bShare"${r.share ? ' checked' : ''}> 가족방에 독후감 보여 주기</label><button class="btn sm pri" data-act="brsave" style="margin-left:auto">저장</button></div>
     ${r.updated ? `<p class="muted" style="margin:4px 0 0">저장됨 · ${md(ymd(new Date(r.updated)))}</p>` : ''}
     <h3>사진</h3><p class="muted" style="margin-top:-4px">책 표지, 밑줄 친 쪽 등 · 사진의 <b>↳ 글에 넣기</b>를 누르면 커서 자리에 [사진1]이 들어가고, 📖 예쁘게 보기에서 그 자리에 사진이 나옵니다</p>
     <div class="phs">${phThumbs(b.photos, 'book:' + id)}${phAdd('book:' + id)}</div>`;
@@ -1703,7 +1708,9 @@ function vSettings() {
     <p class="muted">${S.settings.crypto ? (Crypt.key ? '지금 열려 있습니다.' : '잠겨 있습니다.') : '아직 비밀문구가 없습니다. 일기 메뉴에서 만드세요.'}</p>
     ${Crypt.key ? '<button class="btn" data-act="lock">이 기기에서 잠그기</button>' : ''}
     <h3>첫 화면 인사 호칭</h3><div class="row2"><input type="text" id="pName" value="${esc((S.settings.profile || {}).name || '')}" placeholder="비워 두면 호칭 없이 인사" aria-label="호칭"><button class="btn sm" data-act="pname">저장</button></div>
-    <h3>화면</h3><div class="pills">${[['','자동'],['dark','어둡게'],['light','밝게']].map(([k, n]) => `<button data-act="theme" data-k="${k}" aria-pressed="${(S.settings.ui || {}).theme === k || (!(S.settings.ui || {}).theme && !k)}">${n}</button>`).join('')}</div>
+    <h3>화면 디자인</h3><div class="pals">${PALS.map(([k, n, bg, ac]) => `<button class="pal" data-act="pal" data-k="${k}" aria-pressed="${((S.settings.ui || {}).pal || '') === k}" aria-label="${n} 디자인"><i style="background:${bg}"><b style="background:${ac}"></b></i>${n}</button>`).join('')}</div>
+    <h3>밝기</h3><div class="pills">${[['','자동'],['dark','어둡게'],['light','밝게']].map(([k, n]) => `<button data-act="theme" data-k="${k}" aria-pressed="${(S.settings.ui || {}).theme === k || (!(S.settings.ui || {}).theme && !k)}">${n}</button>`).join('')}</div>
+    <h3>글씨 크기</h3><div class="pills">${[['','보통'],['lg','크게'],['xl','아주 크게']].map(([k, n]) => `<button data-act="fs" data-k="${k}" aria-pressed="${((S.settings.ui || {}).fs || '') === k}">${n}</button>`).join('')}</div>
   </section>${Store.mode === 'local' ? `<section class="card"><h2>Firebase 연결 도우미</h2><p class="muted">본인 구글 메일을 넣으면 <b>확인 코드</b>를 만들어 줍니다. firebase-config.js의 ownerHash 칸에 이 코드를 넣으면, 공개 저장소에 메일 주소를 적지 않아도 됩니다. 메일은 이 기기 밖으로 나가지 않습니다.</p>
     <div class="row2"><input type="email" id="ohMail" placeholder="내구글메일@gmail.com" aria-label="구글 메일"><button class="btn sm" data-act="ohmake">코드 만들기</button></div><p id="ohOut" class="muted" style="word-break:break-all"></p></section>` : ''}${isMem() ? '' : `<section class="card"><h2>Claude 연결 (선택)</h2>
     <p class="muted">주보를 올리면 숙제 답을 Claude가 바로 정리해 줍니다. Anthropic Console에서 만든 API 키가 필요하고, 쓴 만큼 요금이 나옵니다(한 주 숙제 기준 수백 원 정도). 키는 <b>이 기기에만</b> 저장되고 다른 곳으로 보내지지 않습니다.</p>
@@ -1714,7 +1721,11 @@ function vSettings() {
     ${SUBJECTS.map(s => `<button class="btn" style="margin:4px 6px 4px 0" data-act="tutorset" data-sub="${s.id}">${esc(s.name)} 지침 복사</button>`).join('')}
   </section>`}</div>`;
 }
-function applyTheme() { const t = (S.settings.ui || {}).theme; if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
+function applyTheme() { const u = S.settings.ui || {}, r = document.documentElement;
+  if (u.theme) r.dataset.theme = u.theme; else delete r.dataset.theme;
+  if (u.pal) r.dataset.pal = u.pal; else delete r.dataset.pal;
+  if (u.fs) r.dataset.fs = u.fs; else delete r.dataset.fs; }
+const PALS = [['', '종이', '#F6F3EE', '#3346D3'], ['blossom', '벚꽃', '#FBF0F3', '#D94F7A'], ['mint', '민트', '#EDF6F1', '#1F9A74'], ['sky', '하늘', '#EDF3FA', '#2F6FD6'], ['lavender', '라벤더', '#F3F0FA', '#7B5BD6'], ['sunny', '햇살', '#FBF5E4', '#B87400']];
 
 /* ───────── 동작 ───────── */
 const val = id => ($(id) ? $(id).value.trim() : '');
@@ -1771,21 +1782,31 @@ document.addEventListener('click', async e => {
     case 'dprev': await flushDiary(); sel = addDays(sel, -1); render(); break;
     case 'dnext': await flushDiary(); sel = addDays(sel, 1); render(); break;
     case 'dtoday': await flushDiary(); sel = today(); render(); break;
-    case 'dgo': e.preventDefault(); await flushDiary(); sel = k; dRead = !!S.diary[k]; render(); window.scrollTo(0, 0); break;
+    case 'dgo': e.preventDefault(); await flushDiary(); sel = k; render(); window.scrollTo(0, 0); break;
     case 'mood': { const cur = dPend && dPend.date === sel ? dPend.mood : (S.diary[sel] || {}).mood; queueDiary({ mood: cur === +k ? 0 : +k, text: $('dText').value }); document.querySelectorAll('.moods button').forEach(x => x.setAttribute('aria-pressed', x === b && cur !== +k)); break; }
     case 'addbook': { const t = val('bTitle'); if (!t) { $('bTitle').focus(); break; } const nid = uid(); put('books', nid, { title: t, author: val('bAuthor'), pages: +val('bPages') || 0, status: 'reading', created: Date.now(), finished: '' }); bookSel = nid; render(); break; }
-    case 'book': bookSel = id; bRead = false; render(); break;
+    case 'book': bookSel = id; render(); break;
     case 'bstar': bookReviewSave({ stars: (S.books[bookSel].review || {}).stars === +k ? 0 : +k }); break;
     case 'btpl': { const t = $('bReview'); if (t && !t.value.trim()) { t.value = BTPL; t.focus(); } break; }
-    case 'brsave': bookReviewSave({}); toast('독후감을 저장했습니다'); break;
+    case 'brsave': bMode = { k: bookSel, read: true }; bookReviewSave({}); toast('독후감을 저장했습니다'); break;
     case 'phview': phView(id); break;
     case 'phdel': phRemove(id, k); break;
     case 'phins': phIns(id, k); break;
-    case 'bread': if (!bRead) bookReviewSave({}, true); bRead = !bRead; render(); break;
-    case 'dread': await flushDiary(); dRead = !dRead; render(); break;
+    case 'txhd': { if (k === 'dText' && document.activeElement !== $(k)) { await flushDiary(); await new Promise(r => setTimeout(r, 80)); }
+      const ta = $(k); if (!ta) break; const v = ta.value, pos = document.activeElement === ta ? ta.selectionStart : phCaret[k] != null ? Math.min(phCaret[k], v.length) : v.length;
+      const ls = v.lastIndexOf('\n', pos - 1) + 1, le = v.indexOf('\n', pos), lineEnd = le < 0 ? v.length : le, line = v.slice(ls, lineEnd);
+      let nv, np;
+      if (line.trim() && !/^■/.test(line) && pos === lineEnd) { nv = v.slice(0, pos) + '\n■ ' + v.slice(pos); np = pos + 3; }
+      else if (!/^■/.test(line)) { nv = v.slice(0, ls) + '■ ' + v.slice(ls); np = pos + 2; }
+      else { nv = v; np = pos; }
+      ta.value = nv; ta.focus(); ta.setSelectionRange(np, np); phCaret[k] = np;
+      if (k === 'dText') queueDiary({ text: nv }); else bookReviewSave({}, true); break; }
+    case 'dtpl': { const ta = $('dText'); if (ta && !ta.value.trim()) { ta.value = '■ 오늘 있었던 일\n\n\n■ 감사한 일\n\n\n■ 내일 다짐\n'; ta.focus(); ta.setSelectionRange(11, 11); queueDiary({ text: ta.value }); } break; }
+    case 'bread': if (!bMode.read) bookReviewSave({}, true); bMode = { k: bookSel, read: !bMode.read }; render(); break;
+    case 'dread': await flushDiary(); dMode = { k: sel, read: !dReadOf() }; render(); break;
     case 'ddel': { await flushDiary(); const o = S.diary[sel] || {}, n = (o.photos || []).length;
       if (!confirm(md(sel) + ' 일기를 지울까요?' + (n ? '\n사진 ' + n + '장도 함께 지워집니다.' : '') + '\n지운 일기는 되돌릴 수 없습니다.')) break;
-      clearTimeout(dTimer); dPend = null; (o.photos || []).forEach(photoDel); delete DEC[sel]; if (S.diary[sel]) del('diary', sel); dRead = false; render(); toast('일기를 지웠습니다'); break; }
+      clearTimeout(dTimer); dPend = null; (o.photos || []).forEach(photoDel); delete DEC[sel]; if (S.diary[sel]) del('diary', sel); dMode = { k: sel, read: false }; render(); toast('일기를 지웠습니다'); break; }
     case 'addread': { const to = +val('eTo') || 0, note = val('eNote'); if (!to && !note) { $('eNote').focus(); break; } const bk = S.books[bookSel]; put('reads', uid(), { book: bookSel, date: val('eDate') || today(), to, note, created: Date.now() }); if (bk.pages && to >= bk.pages && bk.status !== 'done') { put('books', bookSel, { ...bk, status: 'done', finished: today() }); toast('완독을 축하합니다'); } break; }
     case 'delread': { const o = S.reads[id]; del('reads', id); toast('삭제했습니다', () => put('reads', id, o)); break; }
     case 'delbook': { const bid = bookSel, o = S.books[bid], rs = Object.entries(S.reads).filter(([, r]) => r.book === bid), phs = o.photos || [];
@@ -1826,6 +1847,8 @@ document.addEventListener('click', async e => {
     case 'ohcopy': copy(k); break;
     case 'pname': put('settings', 'profile', { ...(S.settings.profile || {}), name: val('pName') }); toast('저장했습니다'); break;
     case 'theme': put('settings', 'ui', { ...(S.settings.ui || {}), theme: k }); applyTheme(); break;
+    case 'pal': put('settings', 'ui', { ...(S.settings.ui || {}), pal: k }); applyTheme(); toast((PALS.find(p => p[0] === k) || PALS[0])[1] + ' 디자인으로 바꿨습니다'); break;
+    case 'fs': put('settings', 'ui', { ...(S.settings.ui || {}), fs: k }); applyTheme(); break;
     case 'export': { const blob = new Blob([JSON.stringify({ app: 'myportal', v: 1, at: new Date().toISOString(), data: S }, null, 1)], { type: 'application/json' }); const u = URL.createObjectURL(blob); const l = document.createElement('a'); l.href = u; l.download = '나의포털_백업_' + today() + '.json'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); break; }
     case 'import': { try { const o = JSON.parse($('imp').value); const d = o.data || o; let n = 0; COLS.forEach(c => Object.entries(d[c] || {}).forEach(([i, v]) => { if (!S[c][i]) { put(c, i, v); n++; } })); toast(`${n}개 항목을 가져왔습니다`); } catch (_) { toast('백업 내용을 읽지 못했습니다'); } break; }
   }
