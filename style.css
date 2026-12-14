@@ -141,6 +141,8 @@ h3{font-size:14px;margin:18px 0 8px;color:var(--ink3);font-weight:700;letter-spa
 /* ── 공통 판 ── */
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px;align-items:start}
 .g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:20px;align-items:start}
+@media(min-width:901px){.g2.wide{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+@media(min-width:901px) and (min-height:560px){.g2.wide>:last-child{position:sticky;top:84px;max-height:calc(100vh - 100px);overflow:auto}}
 @media(max-width:900px){.g2{grid-template-columns:minmax(0,1fr)}}
 .card{background:var(--panel);border-radius:var(--r);padding:22px;box-shadow:var(--sh)}
 .hd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap}

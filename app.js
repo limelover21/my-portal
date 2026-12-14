@@ -890,7 +890,7 @@ function fHw() {
   const D = h.days[hwDay], hasAns = D.qs.some(q => q.sum || (q.verses || []).length), mk = h.mark || {};
   const hasKey = !!localStorage.getItem('myportal-ak');
   return `<div class="pills">${ds.map(d => `<button data-act="hwday" data-k="${d}" aria-pressed="${d === hwDay}">${hwDone(h, d) ? '✓ ' : ''}${d.replace('요일', '')}</button>`).join('')}</div>
-  <div class="g2"><section class="card">
+  <div class="g2 wide"><section class="card">
     <div class="hd"><div><h2>${hwDay} · ${esc(D.range)}</h2><span class="muted">${D.qs.length}문항 · 내 답을 먼저 적고, 답 확인으로 비교하세요</span></div>
       <button class="btn${hwDone(h, hwDay) ? ' on' : ''}" data-act="hwdone">${hwDone(h, hwDay) ? '완료 ✓' : '오늘 숙제 완료'}</button></div>
     ${D.qs.map((q, i) => { const k = hwDay + '-' + i, open = hwShow[k]; return `<div class="phr"><div class="m" style="color:var(--ink);font-weight:600">${i + 1}. ${esc(q.q)}</div>
