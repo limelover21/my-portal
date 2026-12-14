@@ -1,12 +1,20 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // 1) 내 개인 데이터(일기·기도·할 일 등): 본인만 읽고 씁니다.
-    //    아래 메일 주소 두 곳을 본인 구글 메일로 바꾸세요.
+    // 1) 개인 데이터(일기·운동·독서·할 일·사진 등): 각자 자기 것만 읽고 씁니다.
+    //    주인(나) + 내가 승인한 가족(members 문서가 있는 사람)만 개인 공간을 씁니다.
+    //    아래 메일 주소 네 곳을 본인 구글 메일로 바꾸세요.
     match /users/{uid}/{document=**} {
       allow read, write: if request.auth != null
         && request.auth.uid == uid
-        && request.auth.token.email == "내메일@gmail.com"
+        && ((request.auth.token.email == "내메일@gmail.com" && request.auth.token.email_verified == true)
+            || exists(/databases/$(database)/documents/members/$(uid)));
+    }
+
+    // 1-1) 개인 공간 열쇠: 주인(나)만 만들고 지웁니다. 가족은 자기 것만 확인합니다.
+    match /members/{u} {
+      allow read: if request.auth != null && (request.auth.uid == u || request.auth.token.email == "내메일@gmail.com");
+      allow write: if request.auth != null && request.auth.token.email == "내메일@gmail.com"
         && request.auth.token.email_verified == true;
     }
 
@@ -44,6 +52,11 @@ service cloud.firestore {
         allow update: if isAdmin() || (isMember() && (resource.data.mid == request.auth.uid
           || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pray'])));
         allow delete: if isAdmin() || (isMember() && resource.data.mid == request.auth.uid);
+      }
+      // 운동·독서 현황: 가족은 함께 보고, 각자 자기 것만 올립니다
+      match /stats/{u} {
+        allow read: if isMember();
+        allow write: if isMember() && request.auth.uid == u;
       }
       // 들어오기 요청: 본인이 요청, 관리자가 승인·거절
       match /joins/{u} {

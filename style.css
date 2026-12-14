@@ -275,3 +275,19 @@ table.board td.ok{color:var(--ok);font-weight:800}
 .woset{display:grid;gap:8px;margin-top:10px}
 .woset input[type=number]{width:72px;display:inline-block}
 .woset input[type=time],.woset select{display:inline-block;width:auto}
+.memb #tabs a[data-r=study]{display:none}
+.wdots{display:flex;gap:4px;margin-bottom:4px}
+.wdot{width:20px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:11px}
+table.stat td,table.stat th{text-align:left;vertical-align:top;padding:10px 8px;min-width:120px;white-space:normal}
+table.stat th{min-width:70px}
+.phs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.ph{position:relative;display:inline-block}
+.ph img{width:84px;height:84px;object-fit:cover;border-radius:10px;background:var(--track);cursor:zoom-in;display:block}
+.ph .x{position:absolute;top:-6px;right:-6px;background:var(--panel);border:1px solid var(--line);border-radius:50%;width:24px;height:24px;line-height:20px;padding:0}
+.phadd{cursor:pointer}
+.phbig{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
+.phbig img{max-width:100%;max-height:85vh;border-radius:8px}
+.stars{display:flex;align-items:center;gap:2px;margin-top:4px}
+.stars button{background:none;border:0;font-size:26px;line-height:1;color:var(--track);cursor:pointer;padding:2px}
+.stars button[aria-pressed=true]{color:#F5B301}
+.stars small{margin-left:8px}

@@ -38,11 +38,12 @@ async function copy(text) {
 /* ───────── 저장소 ───────── */
 const COLS = ['routines','checks','todos','diary','books','reads','bible','notes','progress','cards','studylog','settings','jubo','hw','prayer','ptopics','workout'];
 const S = {}; COLS.forEach(c => S[c] = {});
-const Store = { mode: 'loading', uid: null, email: '', fs: null, refs: {}, q: {} };
+const Store = { mode: 'loading', uid: null, email: '', fs: null, refs: {}, q: {}, member: false, personal: '' };
+const isMem = () => Store.member && Store.mode === 'cloud';
 const LKEY = 'myportal-v1';
 
-function put(col, id, data) { S[col] = { ...S[col], [id]: data }; persist(col, id, data); render(); }
-function del(col, id) { const n = { ...S[col] }; delete n[id]; S[col] = n; persist(col, id, null); render(); }
+function put(col, id, data) { S[col] = { ...S[col], [id]: data }; persist(col, id, data); if (col === 'workout' || col === 'books' || col === 'reads') famStats(); render(); }
+function del(col, id) { const n = { ...S[col] }; delete n[id]; S[col] = n; persist(col, id, null); if (col === 'books' || col === 'reads') famStats(); render(); }
 let saveT = null;
 function persist(col, id, data) {
   if (Store.mode === 'cloud') {
@@ -83,13 +84,17 @@ async function onUser(u, cfg) {
   if (!u) { Store.mode = 'login'; $('who').textContent = ''; render(); return; }
   if (!(await isOwner(u, cfg))) {
     const fid = localStorage.getItem(FIDKEY);
-    if (fid) { Store.mode = 'member'; Store.uid = u.uid; Store.email = u.email; Store.name = u.displayName || localStorage.getItem('myportal-famname') || ''; $('who').textContent = (u.isAnonymous ? Store.name + ' (이름으로 참여)' : u.email) + ' · 가족 숙제방'; applyTheme(); famListen(fid, false); render(); return; }
+    if (fid) { Store.mode = 'member'; Store.member = true; Store.personal = ''; Store.uid = u.uid; Store.email = u.email || ''; Store.name = u.displayName || localStorage.getItem('myportal-famname') || ''; $('who').textContent = memLabel(u) + ' · 가족 숙제방'; applyTheme(); famListen(fid, false); render(); return; }
     if (u.isAnonymous) { firebase.auth().signOut(); Store.mode = 'login'; render(); return; }
     Store.mode = 'denied'; Store.email = u.email; render(); firebase.auth().signOut(); return;
   }
-  Store.mode = 'cloud'; Store.uid = u.uid; Store.email = u.email;
-  $('who').textContent = u.email + ' · 클라우드 저장';
+  attachUser(u, u.email + ' · 클라우드 저장');
+}
+function attachUser(u, label) {
+  Store.mode = 'cloud'; Store.uid = u.uid; Store.email = u.email || '';
+  $('who').textContent = label;
   const base = Store.fs.collection('users').doc(u.uid);
+  Store.refs.photos = base.collection('photos');
   let first = 0;
   COLS.forEach(c => {
     Store.refs[c] = base.collection(c);
@@ -105,6 +110,17 @@ async function anonLogin() {
   try { await firebase.auth().signInAnonymously(); }
   catch (e) { toast(e.code === 'auth/operation-not-allowed' ? '관리자가 아직 "이름으로 들어가기"를 켜지 않았습니다. 구글로 로그인해 주세요.' : '들어가지 못했습니다: ' + (e.code || e.message)); }
 }
+const memLabel = u => u.isAnonymous ? Store.name + ' (이름으로 참여)' : (u.email || Store.name);
+/* 승인된 가족: 관리자가 열어 준 개인 공간(members/{uid})이 있으면 나만의 포털을 씁니다 */
+async function memberPersonal() {
+  if (Store.personal === 'trying' || Store.mode !== 'member') return;
+  Store.personal = 'trying';
+  let ok = false;
+  try { ok = (await Store.fs.collection('members').doc(Store.uid).get()).exists; } catch (e) {}
+  if (!ok) { Store.personal = 'wait'; render(); clearTimeout(Store.pt); Store.pt = setTimeout(memberPersonal, 30000); return; }
+  Store.personal = 'on'; const u = firebase.auth().currentUser;
+  attachUser(u, memLabel(u) + ' · 우리 가족');
+}
 function login() {
   const p = new firebase.auth.GoogleAuthProvider();
   firebase.auth().signInWithPopup(p).catch(() => firebase.auth().signInWithRedirect(p));
@@ -114,7 +130,7 @@ function onData(c) { if (c === 'settings') famInit(); if (c === 'diary') decAll(
 
 /* ───────── 일기 암호화 ───────── */
 const te = new TextEncoder(), td = new TextDecoder();
-const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const b64 = buf => { const u = new Uint8Array(buf); let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const Crypt = {
   key: null,
@@ -274,8 +290,10 @@ function render() {
   if (Store.mode === 'loading') { main.innerHTML = '<p class="loading">불러오는 중…</p>'; return; }
   if (Store.mode === 'login') { main.innerHTML = vLogin(); return; }
   document.body.classList.toggle('fammode', Store.mode === 'member');
+  document.body.classList.toggle('memb', isMem());
   if (Store.mode === 'member') { main.innerHTML = vFam(); return; }
   if (Store.mode === 'denied') { main.innerHTML = '<div class="lock card"><h2>주인만 사용할 수 있습니다</h2><p class="muted">' + esc(Store.email) + ' 계정은 이 포털에 등록되어 있지 않습니다.<br>가족이라면 관리자에게 받은 초대 링크로 들어와 주세요.</p></div>'; return; }
+  if (isMem() && (route === 'study' || route === 'review')) route = 'home';
   const V = { home: vHome, todo: vTodo, study: vStudy, review: vReview, diary: vDiary, books: vBooks, faith: vFaith, workout: vWorkout, settings: vSettings }[route] || vHome;
   main.innerHTML = segFor(route) + V();
 }
@@ -320,16 +338,17 @@ const hm = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.
 function todayItems() {
   const t = today(), dm = doneMap(t), log = S.studylog[t] || {}, items = [];
   routinesFor(t).forEach(([id, r]) => items.push({ kind: 'routine', id, time: r.time || '', title: r.title, label: '루틴', color: 'var(--c-routine)', done: !!dm[id] }));
-  todaysSubjects().forEach(s => { const l = nextLesson(s); items.push({ kind: 'lesson', id: l.id, sub: s.id, time: '', title: `${s.name} · ${l.title}`, label: '공부' + (dueCards(s.id).length ? ` · 복습 ${dueCards(s.id).length}장` : ''), color: s.color, done: !!log[s.id] }); });
+  if (!isMem()) todaysSubjects().forEach(s => { const l = nextLesson(s); items.push({ kind: 'lesson', id: l.id, sub: s.id, time: '', title: `${s.name} · ${l.title}`, label: '공부' + (dueCards(s.id).length ? ` · 복습 ${dueCards(s.id).length}장` : ''), color: s.color, done: !!log[s.id] }); });
   const wd = parse(t).getDay(), FC = '#A855F7';
   { const P = woPlan(), w = woDay(t), ok = (w.squat || 0) >= P.squat && (w.plank || 0) >= P.plankSets && (w.jump || 0) >= P.jumpSets;
     items.push({ kind: 'workout', id: 'stAm', time: P.stAm, title: '아침 스트레칭', label: '운동', color: WOC, done: !!w.stAm });
     items.push({ kind: 'workout', id: 'stPm', time: P.stPm, title: '자기 전 스트레칭', label: '운동', color: WOC, done: !!w.stPm });
     items.push({ kind: 'workout', id: 'wo', time: '', title: '스쿼트 ' + P.squat + '개 · 플랭크 ' + P.plankSets + '번', label: `제자리 뛰기 ${w.jump || 0}/${P.jumpSets}회 · 화장실 갈 때마다`, color: WOC, done: ok }); }
-  { const P = woPlan(), sw = woSwimWeek(t); if (!sw && (P.swimDay !== '' ? +P.swimDay === wd : wd === 6) || woDay(t).swim) items.push({ kind: 'workout', id: 'swim', time: '', title: '수영', label: P.swimDay !== '' ? '주 1회 · ' + WD[+P.swimDay] + '요일' : '이번 주 아직 안 함', color: WOC, done: !!woDay(t).swim }); }
-  if (wd >= 1 && wd <= 5) items.push({ kind: 'faith', id: 'qt', time: '06:00', title: '새벽 말씀 묵상 · 기도', label: '신앙', color: FC, done: Object.values(S.bible).some(v => v.date === t) });
-  const hd = todayHwDay(), hh = HW(); if (hd) items.push({ kind: 'faith', id: 'hw', time: '', title: '가정성경읽기 · ' + hh.days[hd].range, label: '교회 숙제 · ' + hh.days[hd].qs.length + '문항', color: FC, done: hwDone(hh, hd) });
-  const jj = JB(); if (wd === 0 && jj && jj.family) items.push({ kind: 'faith', id: 'home', time: '18:30', title: '가정기도회', label: jj.family.theme ? '주제: ' + jj.family.theme : '주일 저녁', color: FC, done: !!jj.familyDone });
+  { const P = woPlan(), sw = woSwimWeek(t); if (P.swimDay !== 'none' && (!sw && (P.swimDay !== '' ? +P.swimDay === wd : wd === 6) || woDay(t).swim)) items.push({ kind: 'workout', id: 'swim', time: '', title: '수영', label: P.swimDay !== '' ? '주 1회 · ' + WD[+P.swimDay] + '요일' : '이번 주 아직 안 함', color: WOC, done: !!woDay(t).swim }); }
+  if (isMem()) { const fw = Fam.state === 'ready' ? famWeekId() : null, fd = DAYS[wd]; if (fw && Fam.weeks[fw].days[fd]) items.push({ kind: 'faith', id: 'fam', time: '', title: '가정성경읽기 · ' + Fam.weeks[fw].days[fd].range, label: '우리 가족 숙제 · ' + Fam.weeks[fw].days[fd].qs.length + '문항', color: FC, done: famDayDone(fw, Fam.me, fd) }); }
+  else if (wd >= 1 && wd <= 5) items.push({ kind: 'faith', id: 'qt', time: '06:00', title: '새벽 말씀 묵상 · 기도', label: '신앙', color: FC, done: Object.values(S.bible).some(v => v.date === t) });
+  const hd = isMem() ? null : todayHwDay(), hh = HW(); if (hd) items.push({ kind: 'faith', id: 'hw', time: '', title: '가정성경읽기 · ' + hh.days[hd].range, label: '교회 숙제 · ' + hh.days[hd].qs.length + '문항', color: FC, done: hwDone(hh, hd) });
+  const jj = isMem() ? null : JB(); if (wd === 0 && jj && jj.family) items.push({ kind: 'faith', id: 'home', time: '18:30', title: '가정기도회', label: jj.family.theme ? '주제: ' + jj.family.theme : '주일 저녁', color: FC, done: !!jj.familyDone });
   Object.entries(S.todos).forEach(([id, x]) => {
     const late = !x.done && x.due && x.due < t;
     const show = x.done ? (x.doneAt && ymd(new Date(x.doneAt)) === t) : (!x.due || x.due <= t);
@@ -380,15 +399,15 @@ function vHome() {
       <div class="eyebrow">${d.getMonth() + 1}월 ${d.getDate()}일 ${WD[d.getDay()]}요일</div>
       <div class="hello">${greet()}${(S.settings.profile || {}).name ? ', ' + esc(S.settings.profile.name) : ''}</div>
       <div class="hero">
-        <div class="rings"><svg viewBox="0 0 150 150" aria-hidden="true">${ring(66, 13, fr || 0, 'var(--c-routine)')}${ring(49, 13, ft || 0, 'var(--c-todo)')}${ring(32, 13, fl || 0, 'var(--c-study)')}</svg><div class="pct"><div><b>${day}%</b><small>하루 진행</small></div></div></div>
+        <div class="rings"><svg viewBox="0 0 150 150" aria-hidden="true">${ring(66, 13, fr || 0, 'var(--c-routine)')}${ring(49, 13, ft || 0, 'var(--c-todo)')}${isMem() ? '' : ring(32, 13, fl || 0, 'var(--c-study)')}</svg><div class="pct"><div><b>${day}%</b><small>하루 진행</small></div></div></div>
         <div class="legend">
           <button data-go="todo"><span class="sw" style="background:var(--c-routine)"></span><span class="lb">루틴</span><span class="v">${cnt(R)}</span></button>
           <button data-go="todo"><span class="sw" style="background:var(--c-todo)"></span><span class="lb">할 일</span><span class="v">${cnt(T)}</span></button>
-          <button data-go="study"><span class="sw" style="background:var(--c-study)"></span><span class="lb">공부</span><span class="v">${cnt(L)}</span></button>
+          ${isMem() ? '' : `<button data-go="study"><span class="sw" style="background:var(--c-study)"></span><span class="lb">공부</span><span class="v">${cnt(L)}</span></button>`}
         </div>
       </div>
       <div class="chips">
-        <button data-go="study" class="${ss ? 'hot' : ''}">🔥 공부 ${ss}일 연속</button>
+        ${isMem() ? '' : `<button data-go="study" class="${ss ? 'hot' : ''}">🔥 공부 ${ss}일 연속</button>`}
         ${due ? `<button data-go="review">🃏 복습 ${due}장</button>` : ''}
         ${lateN ? `<button data-go="todo" style="color:var(--bad)">밀린 일 ${lateN}건</button>` : ''}
         <button data-go="faith">📖 말씀 ${bs}일</button>
@@ -398,7 +417,7 @@ function vHome() {
     </section>
     ${now ? `<section class="now"><div class="lbl">${esc(nowLbl)}</div><div class="what">${esc(now.title)}</div><div class="why">${esc(now.label)}</div><div class="go">${nowBtn}</div></section>`
       : `<section class="now clear"><div class="lbl">오늘 할 일 끝</div><div class="what">${items.length ? '오늘 계획을 모두 마쳤습니다 🎉' : '오늘 계획이 비어 있습니다'}</div><div class="why">${items.length ? '일기로 하루를 정리해 보세요.' : '할 일 메뉴에서 루틴을 넣어 보세요.'}</div></section>`}
-    <section class="card"><div class="hd"><h2>이번 주</h2><span class="muted">고리: 루틴 · 점: 공부한 날</span></div><div class="week">${wk}</div></section>
+    <section class="card"><div class="hd"><h2>이번 주</h2><span class="muted">${isMem() ? "고리: 루틴" : "고리: 루틴 · 점: 공부한 날"}</span></div><div class="week">${wk}</div></section>
   </div><div>
     <section class="card"><div class="hd"><h2>오늘 타임라인</h2><a href="#todo" class="muted">관리</a></div>
       ${tl ? `<ul class="tl">${tl}</ul>` : '<p class="empty">할 일 메뉴에서 매일 반복할 루틴을 넣어 보세요. ‘추천 루틴 넣기’로 바로 시작할 수 있습니다.</p>'}
@@ -528,8 +547,9 @@ function vDiary() {
     <div class="hd"><div class="row2"><button class="btn sm" data-act="dprev" aria-label="이전 날">◀</button><b>${md(sel)}</b><button class="btn sm" data-act="dnext" aria-label="다음 날">▶</button>${sel !== today() ? '<button class="btn sm" data-act="dtoday">오늘</button>' : ''}</div><span class="muted" id="dstat">${dPend ? '저장 중…' : e.updated ? '저장됨 ' + new Date(e.updated).toTimeString().slice(0, 5) : ''}</span></div>
     <div class="moods">${MOODS.map(([n, c], i) => `<button data-act="mood" data-k="${i + 1}" aria-pressed="${mood === i + 1}"><span class="dot" style="background:${c}"></span>${n}</button>`).join('')}</div>
     <textarea id="dText" rows="12" placeholder="오늘 있었던 일, 감사한 일, 내일의 다짐…" aria-label="일기">${esc(txt)}</textarea>
+    <div class="phs">${phThumbs(e.photos, 'diary:' + sel)}${phAdd('diary:' + sel)}</div>
   </section><section class="card"><h2>지난 일기</h2><input type="search" id="dSearch" value="${esc(diaryQ)}" placeholder="검색" aria-label="지난 일기 검색" style="width:100%;margin:10px 0">
-    ${past.map(d => `<div class="entry"><div class="eh"><a href="#diary" data-act="dgo" data-k="${d}">${md(d)}</a>${S.diary[d].mood ? `<span class="dot" style="background:${MOODS[S.diary[d].mood - 1][1]}"></span>` : ''}</div><p>${esc(((DEC[d] && DEC[d].text) || '').slice(0, 120))}</p></div>`).join('') || '<p class="empty">' + (q ? '검색 결과가 없습니다.' : '아직 지난 일기가 없습니다.') + '</p>'}
+    ${past.map(d => `<div class="entry"><div class="eh"><a href="#diary" data-act="dgo" data-k="${d}">${md(d)}</a>${S.diary[d].mood ? `<span class="dot" style="background:${MOODS[S.diary[d].mood - 1][1]}"></span>` : ''}${(S.diary[d].photos || []).length ? ` <small class="muted">📷 ${S.diary[d].photos.length}</small>` : ''}</div><p>${esc(((DEC[d] && DEC[d].text) || '').slice(0, 120))}</p></div>`).join('') || '<p class="empty">' + (q ? '검색 결과가 없습니다.' : '아직 지난 일기가 없습니다.') + '</p>'}
   </section></div>`;
 }
 function queueDiary(patch) {
@@ -540,16 +560,101 @@ function queueDiary(patch) {
 async function flushDiary() {
   clearTimeout(dTimer); if (!dPend || !Crypt.key) return;
   const p = dPend; dPend = null;
-  if (!p.text.trim() && !p.mood) { if (S.diary[p.date]) del('diary', p.date); return; }
+  const phs = (S.diary[p.date] || {}).photos || [];
+  if (!p.text.trim() && !p.mood && !phs.length) { if (S.diary[p.date]) del('diary', p.date); return; }
   const enc = await Crypt.enc(p.text);
   DEC[p.date] = { enc, text: p.text };
-  put('diary', p.date, { enc, mood: p.mood, updated: Date.now() });
+  put('diary', p.date, { enc, mood: p.mood, updated: Date.now(), ...(phs.length ? { photos: phs } : {}) });
   const st = $('dstat'); if (st && route === 'diary') st.textContent = '저장됨 ' + new Date().toTimeString().slice(0, 5);
 }
 window.addEventListener('pagehide', flushDiary);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushDiary(); });
 
+/* ───────── 사진: 폰에서 찍은 사진을 줄여서 저장 (일기 사진은 일기 비밀문구로 잠금) ───────── */
+const PH = {};
+async function shrink(file) {
+  const img = await new Promise((ok, no) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { URL.revokeObjectURL(u); ok(i); }; i.onerror = () => no(new Error('사진을 읽지 못했습니다')); i.src = u; });
+  let max = 1280, q = 0.75, out = '';
+  for (let k = 0; k < 6; k++) {
+    const r = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * r)); c.height = Math.max(1, Math.round(img.naturalHeight * r));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    out = c.toDataURL('image/jpeg', q); if (out.length < 450000) return out;
+    max = Math.round(max * 0.8); q = Math.max(0.5, q - 0.08);
+  }
+  return out;
+}
+async function photoSave(dataUrl, enc) {
+  const id = uid(), doc = enc ? { enc: await Crypt.enc(dataUrl), at: Date.now() } : { data: dataUrl, at: Date.now() };
+  PH[id] = dataUrl;
+  if (Store.mode === 'cloud') await Store.refs.photos.doc(id).set(doc);
+  else localStorage.setItem('myportal-ph-' + id, JSON.stringify(doc));
+  return id;
+}
+async function photoLoad(id) {
+  if (PH[id]) return; PH[id] = 'loading';
+  try {
+    let d = null;
+    if (Store.mode === 'cloud') { const x = await Store.refs.photos.doc(id).get(); d = x.exists ? x.data() : null; }
+    else d = JSON.parse(localStorage.getItem('myportal-ph-' + id) || 'null');
+    PH[id] = !d ? 'err' : d.enc ? (Crypt.key ? await Crypt.dec(d.enc) : 'locked') : d.data;
+  } catch (e) { PH[id] = 'err'; }
+  document.querySelectorAll(`img[data-ph="${id}"]`).forEach(i => { const v = PH[id]; if (/^data:/.test(v)) i.src = v; else i.alt = v === 'locked' ? '잠긴 사진' : '사진을 열 수 없음'; });
+}
+function photoDel(id) { delete PH[id]; if (Store.mode === 'cloud') Store.refs.photos.doc(id).delete().catch(() => {}); else localStorage.removeItem('myportal-ph-' + id); }
+const phThumbs = (ids, ctx) => (ids || []).map(id => { if (!PH[id]) setTimeout(() => photoLoad(id), 0); const v = PH[id];
+  return `<span class="ph"><img data-ph="${esc(id)}"${/^data:/.test(v || '') ? ` src="${v}"` : ''} alt="사진" data-act="phview" data-id="${esc(id)}"><button class="x" data-act="phdel" data-id="${esc(id)}" data-k="${esc(ctx)}" aria-label="사진 지우기">×</button></span>`; }).join('');
+const phAdd = ctx => `<label class="btn sm phadd">📷 사진 올리기<input type="file" accept="image/*" multiple hidden data-phup="${esc(ctx)}"></label>`;
+function phOwner(ctx) { const [kind, id] = [ctx.slice(0, ctx.indexOf(':')), ctx.slice(ctx.indexOf(':') + 1)]; return { kind, id }; }
+async function phUpload(input) {
+  const { kind, id } = phOwner(input.dataset.phup), files = [...input.files]; input.value = '';
+  if (!files.length) return;
+  if (kind === 'diary' && !Crypt.key) { toast('일기를 먼저 열어 주세요'); return; }
+  toast('사진 올리는 중… (' + files.length + '장)');
+  const ids = [];
+  for (const f of files) { try { ids.push(await photoSave(await shrink(f), kind === 'diary')); } catch (e) { toast('사진 저장 실패: ' + (e.code || e.message)); } }
+  if (!ids.length) return;
+  if (kind === 'book') { const b = S.books[id]; if (b) put('books', id, { ...b, photos: [...(b.photos || []), ...ids] }); }
+  if (kind === 'diary') {
+    await flushDiary();
+    const e = S.diary[id], text = DEC[id] ? DEC[id].text : '';
+    put('diary', id, { enc: e && e.enc ? e.enc : await Crypt.enc(text), mood: (e || {}).mood || 0, updated: Date.now(), photos: [...((e || {}).photos || []), ...ids] });
+    if (!DEC[id]) DEC[id] = { enc: S.diary[id].enc, text };
+  }
+  toast('사진 ' + ids.length + '장을 올렸습니다');
+}
+function phRemove(id, ctx) {
+  const { kind, id: oid } = phOwner(ctx);
+  if (!confirm('이 사진을 지울까요?')) return;
+  const col = kind === 'book' ? 'books' : 'diary', o = S[col][oid]; if (!o) return;
+  put(col, oid, { ...o, photos: (o.photos || []).filter(x => x !== id) }); photoDel(id);
+}
+function phView(id) {
+  const v = PH[id]; if (!/^data:/.test(v || '')) return;
+  const d = document.createElement('div'); d.className = 'phbig'; d.innerHTML = `<img src="${v}" alt="사진"><button class="btn sm" aria-label="닫기">닫기</button>`;
+  d.addEventListener('click', () => d.remove()); document.body.appendChild(d);
+}
+
 /* 독서 */
+const BTPL = '■ 이 책을 고른 이유\n\n■ 기억에 남는 내용·구절\n\n■ 느낀 점\n\n■ 나에게 적용할 점\n\n■ 이런 사람에게 추천해요\n';
+function bookReview(id, b) {
+  const r = b.review || {};
+  return `<h3>독후감 · 서평</h3>
+    <div class="stars" role="group" aria-label="별점">${[1, 2, 3, 4, 5].map(n => `<button data-act="bstar" data-k="${n}" aria-pressed="${(r.stars || 0) >= n}" aria-label="${n}점">★</button>`).join('')}${r.stars ? `<small class="muted">${r.stars}점</small>` : '<small class="muted">별점</small>'}</div>
+    <input type="text" id="bLine" value="${esc(r.line || '')}" placeholder="한 줄 평 (예: 다시 읽고 싶은 따뜻한 책)" aria-label="한 줄 평" style="margin:6px 0">
+    <textarea id="bReview" rows="8" placeholder="책을 읽고 느낀 점, 기억하고 싶은 내용, 나에게 적용할 점을 자유롭게 적어 보세요" aria-label="독후감">${esc(r.text || '')}</textarea>
+    <div class="row2" style="margin-top:6px;flex-wrap:wrap">${r.text ? '' : '<button class="btn sm" data-act="btpl">독후감 틀 넣기</button>'}<label class="muted"><input type="checkbox" id="bShare"${r.share ? ' checked' : ''}> 가족방에 독후감 보여 주기</label><button class="btn sm pri" data-act="brsave" style="margin-left:auto">저장</button></div>
+    ${r.updated ? `<p class="muted" style="margin:4px 0 0">저장됨 · ${md(ymd(new Date(r.updated)))}</p>` : ''}
+    <h3>사진</h3><p class="muted" style="margin-top:-4px">책 표지, 밑줄 친 쪽, 읽는 모습 등</p>
+    <div class="phs">${phThumbs(b.photos, 'book:' + id)}${phAdd('book:' + id)}</div>`;
+}
+function bookReviewSave(patch, quiet) {
+  const b = S.books[bookSel]; if (!b) return;
+  const r = { ...(b.review || {}), line: val('bLine') ?? '', text: ($('bReview') || {}).value ?? '', share: !!($('bShare') || {}).checked, ...patch, updated: Date.now() };
+  const d = { ...b, review: r };
+  if (quiet) { S.books = { ...S.books, [bookSel]: d }; persist('books', bookSel, d); famStats(); return; }
+  put('books', bookSel, d);
+}
 function vBooks() {
   const bs = Object.entries(S.books).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
   if (bookSel && !S.books[bookSel]) bookSel = null;
@@ -566,6 +671,7 @@ function vBooks() {
       <div class="row2"><input type="date" id="eDate" value="${today()}" aria-label="날짜"><input type="number" id="eTo" placeholder="몇 쪽까지" aria-label="쪽"></div>
       <textarea id="eNote" rows="3" style="margin-top:8px" placeholder="느낀 점, 인상 깊은 구절" aria-label="독서 메모"></textarea>
       <div class="row2" style="margin-top:6px"><button class="btn pri" data-act="addread">기록</button><button class="btn sm" data-act="delbook" style="margin-left:auto">책 삭제</button></div>
+      ${bookReview(bookSel, b)}
       <h3>기록 ${rs.length}개</h3>${rs.map(([id, r]) => `<div class="entry"><div class="eh"><span>${md(r.date)}${r.to ? ' · ' + esc(r.to) + '쪽까지' : ''}</span><button class="x" data-act="delread" data-id="${esc(id)}" aria-label="삭제">×</button></div>${r.note ? `<p>${esc(r.note)}</p>` : ''}</div>`).join('')}`;
   }
   return `<p class="sub">올해 다 읽은 책 ${bs.filter(([, b]) => b.status === 'done' && (b.finished || '').startsWith(y)).length}권</p>
@@ -860,7 +966,8 @@ const topics = kind => Object.entries(S.ptopics).map(([id]) => [id, (PDEC['ptopi
 /* 화면 */
 const md2 = s => esc(s).replace(/\n/g, '<br>');
 function vFaith() {
-  const tabs = [['week', '이번 주'], ['hw', '숙제'], ['qt', '묵상'], ['pray', '기도'], ['home', '가정기도회'], ['fam', '우리 가족']];
+  const tabs = isMem() ? [['fam', '우리 가족'], ['qt', '묵상'], ['pray', '기도']] : [['week', '이번 주'], ['hw', '숙제'], ['qt', '묵상'], ['pray', '기도'], ['home', '가정기도회'], ['fam', '우리 가족']];
+  if (isMem() && !tabs.some(([k]) => k === faithTab)) faithTab = 'fam';
   const h = HW(), td = todayHwDay();
   const head = `<div class="pills">${tabs.map(([k, n]) => `<button data-act="ftab" data-k="${k}" aria-pressed="${faithTab === k}">${n}${k === 'hw' && td && !hwDone(h, td) ? ' <span class="dot" style="background:var(--sig)"></span>' : ''}</button>`).join('')}</div>`;
   const busy = pdfBusy ? `<div class="card" style="margin-bottom:16px"><b>${esc(pdfBusy)}</b></div>` : '';
@@ -976,11 +1083,11 @@ const FKEY = 'myportal-family', FIDKEY = 'myportal-fam';
 const famParam = new URLSearchParams(location.search).get('fam');
 if (famParam) { try { localStorage.setItem(FIDKEY, famParam); } catch (e) {} }
 const FCOLORS = ['#3346D3', '#D9622B', '#2E9A5A', '#A855F7', '#E0457B', '#0EA5E9', '#CA8A04'];
-const Fam = { id: null, doc: null, weeks: {}, answers: {}, prayers: {}, joins: {}, state: 'none', me: null, act: null, admin: false, refs: null, offs: [], retry: null };
+const Fam = { id: null, doc: null, weeks: {}, answers: {}, prayers: {}, joins: {}, stats: {}, state: 'none', me: null, act: null, admin: false, refs: null, offs: [], retry: null };
 let famTab = 'hw', famDay = null, famWeek = null, famOpen = {};
 
 const clean = o => JSON.parse(JSON.stringify(o));
-function famLocalSave() { if (Store.mode !== 'local') return; try { localStorage.setItem(FKEY, JSON.stringify({ id: Fam.id, doc: Fam.doc, weeks: Fam.weeks, answers: Fam.answers, prayers: Fam.prayers })); } catch (e) {} }
+function famLocalSave() { if (Store.mode !== 'local') return; try { localStorage.setItem(FKEY, JSON.stringify({ id: Fam.id, doc: Fam.doc, weeks: Fam.weeks, answers: Fam.answers, prayers: Fam.prayers, stats: Fam.stats })); } catch (e) {} }
 function famPut(col, id, data) { data = clean(data); Fam[col] = { ...Fam[col], [id]: data }; if (Store.mode === 'local') famLocalSave(); else Fam.refs.collection(col).doc(id).set(data).catch(e => toast('저장 실패: ' + (e.code || e.message))); render(); }
 function famDel(col, id) { const n = { ...Fam[col] }; delete n[id]; Fam[col] = n; if (Store.mode === 'local') famLocalSave(); else Fam.refs.collection(col).doc(id).delete().catch(e => toast('삭제 실패: ' + (e.code || e.message))); render(); }
 function famSet(doc) { doc = clean(doc); Fam.doc = doc; if (Store.mode === 'local') famLocalSave(); else Fam.refs.set(doc).catch(e => toast('저장 실패: ' + (e.code || e.message))); render(); }
@@ -988,22 +1095,50 @@ function famSet(doc) { doc = clean(doc); Fam.doc = doc; if (Store.mode === 'loca
 function famInit() {
   if (Store.mode === 'local') {
     try { const o = JSON.parse(localStorage.getItem(FKEY) || 'null'); if (o && o.doc) Object.assign(Fam, o, { state: 'ready', admin: true, me: 'me' }); } catch (e) {}
-    if (!Fam.act) Fam.act = 'me'; return;
+    if (!Fam.act) Fam.act = 'me'; if (Fam.state === 'ready') famStats(); return;
   }
+  if (Store.member) return;
   const fid = (S.settings.family || {}).id; if (fid && Store.mode === 'cloud' && Fam.id !== fid) famListen(fid, true);
 }
 function famListen(fid, admin) {
   Fam.offs.forEach(f => f()); Fam.offs = []; clearTimeout(Fam.retry);
-  Object.assign(Fam, { id: fid, admin, me: Store.uid, doc: null, weeks: {}, answers: {}, prayers: {}, joins: {}, state: 'loading' });
+  Object.assign(Fam, { id: fid, admin, me: Store.uid, doc: null, weeks: {}, answers: {}, prayers: {}, joins: {}, stats: {}, state: 'loading' });
   if (!Fam.act) Fam.act = Store.uid;
   const r = Fam.refs = Store.fs.collection('families').doc(fid);
   Fam.offs.push(r.onSnapshot(s => {
     if (!s.exists) { Fam.doc = null; Fam.state = admin ? 'none' : 'gone'; render(); return; }
     const first = !Fam.doc; Fam.doc = s.data(); Fam.state = 'ready';
+    if (!admin && Store.mode === 'member' && Store.personal !== 'trying' && Store.personal !== 'on') memberPersonal();
+    if (admin && first) famBackfill();
     if (!Fam.doc.members[Fam.act]) Fam.act = Fam.me;
-    if (first) ['weeks', 'answers', 'prayers'].concat(admin ? ['joins'] : []).forEach(c => Fam.offs.push(r.collection(c).onSnapshot(q => { const o = {}; q.forEach(d => { o[d.id] = d.data(); }); Fam[c] = o; render(); }, e => console.warn(c, e.code))));
+    if (first) { setTimeout(famStats, 1500); ['weeks', 'answers', 'prayers', 'stats'].concat(admin ? ['joins'] : []).forEach(c => Fam.offs.push(r.collection(c).onSnapshot(q => { const o = {}; q.forEach(d => { o[d.id] = d.data(); }); Fam[c] = o; render(); }, e => console.warn(c, e.code)))); }
     render();
   }, e => { if (admin) { Fam.state = 'error'; toast('가족방을 열지 못했습니다: ' + e.code); render(); } else famWait(fid); }));
+}
+/* 운동·독서 현황: 가족방에 내 요약만 올립니다 (일기·기도 등은 올리지 않음) */
+let famStatT = null;
+function famStats() {
+  clearTimeout(famStatT); famStatT = setTimeout(() => {
+    if (Fam.state !== 'ready' || !Fam.doc || (Store.mode !== 'cloud' && Store.mode !== 'local')) return;
+    const me = Fam.me, t = today(), wo = {};
+    for (let i = 0; i < 14; i++) { const d = addDays(t, -i), f = woFrac(d); if (f > 0 || woDay(d).swim) wo[d] = { f: Math.round(f * 100) / 100, s: woDay(d).swim ? 1 : 0 }; }
+    const days = new Set(Object.keys(S.workout).filter(d => woFrac(d) > 0 || woDay(d).swim));
+    const reading = Object.entries(S.books).filter(([, b]) => b.status === 'reading').sort((a, b) => (b[1].created || 0) - (a[1].created || 0))[0];
+    const y = String(new Date().getFullYear());
+    const done = Object.values(S.books).filter(b => b.status === 'done' && (b.finished || '').startsWith(y)).sort((a, b) => (b.finished || '').localeCompare(a.finished || ''));
+    const share = b => b && b.review && b.review.share ? { line: b.review.line || '', stars: b.review.stars || 0, text: (b.review.text || '').slice(0, 2000) } : (b && b.review && b.review.stars ? { stars: b.review.stars } : null);
+    const data = { mid: me, at: Date.now(), wo, streak: streakOf(days),
+      book: reading ? { title: reading[1].title, page: bookPage(reading[0]), pages: +reading[1].pages || 0 } : null,
+      done: done.length, last: done[0] ? { title: done[0].title, review: share(done[0]) } : null,
+      readDays: Object.values(S.reads).filter(r => r.date > addDays(t, -7)).length };
+    const old = Fam.stats[me]; if (old && JSON.stringify({ ...old, at: 0 }) === JSON.stringify({ ...data, at: 0 })) return;
+    famPut('stats', me, data);
+  }, 1200);
+}
+/* 관리자: 승인된 가족마다 개인 공간 열쇠(members 문서)를 만들어 둡니다 */
+function famBackfill() {
+  if (Store.mode !== 'cloud' || !Fam.doc) return;
+  Object.entries(Fam.doc.members || {}).forEach(([m, o]) => { if (m !== Fam.doc.admin && o.acct) Store.fs.collection('members').doc(m).set({ fid: Fam.id, name: o.name, at: Date.now() }).catch(e => console.warn('members', e.code)); });
 }
 async function famWait(fid) {
   Fam.state = 'join'; Fam.doc = null;
@@ -1036,13 +1171,14 @@ const famDayDone = (w, mid, d) => !!famAns(w, mid).done[d];
 
 function vFam() {
   const member = Store.mode === 'member';
+  const wait = member && Store.personal === 'wait' ? '<p class="muted" style="margin:0 0 10px">운동·할 일·일기 같은 나만의 기능은 관리자가 포털을 한 번 열면 자동으로 열립니다.</p>' : '';
   if (Fam.state !== 'ready') return member ? famGate() : famSetup();
   const tabs = [['hw', '숙제'], ['show', '함께 보기'], ['talk', '주일 발표'], ['pray', '기도제목'], ['board', '현황']].concat(Fam.admin ? [['admin', '관리' + (Object.keys(Fam.joins).length ? ' ●' : '')]] : []);
   const acts = famMembers().filter(([m]) => famCanAct(m));
   const head = `<div class="hd" style="margin-bottom:4px"><h2 style="margin:0">${esc(Fam.doc.name)}</h2><span><a class="btn sm" href="guide.html" target="_blank" rel="noopener">사용 안내</a>${member ? ` <button class="btn sm" data-act="logout">로그아웃</button>` : ''}</span></div>
     <div class="pills">${tabs.map(([k, n]) => `<button data-act="famtab" data-k="${k}" aria-pressed="${famTab === k}">${n}</button>`).join('')}</div>
     ${acts.length > 1 && /hw|pray/.test(famTab) ? `<div class="pills famact"><span class="muted" style="align-self:center">적는 사람</span>${acts.map(([m, o]) => `<button data-act="famact" data-k="${esc(m)}" aria-pressed="${Fam.act === m}" style="${Fam.act === m ? `background:${o.color};color:#fff` : ''}">${esc(o.name)}</button>`).join('')}</div>` : ''}`;
-  return head + ({ hw: famHw, show: famShow, talk: famTalk, pray: famPray, board: famBoard, admin: famAdmin }[famTab] || famHw)();
+  return head + wait + ({ hw: famHw, show: famShow, talk: famTalk, pray: famPray, board: famBoard, admin: famAdmin }[famTab] || famHw)();
 }
 function famGate() {
   const fid = Fam.id || localStorage.getItem(FIDKEY);
@@ -1125,7 +1261,16 @@ function famBoard() {
   const todayLeft = w && ds.includes(td) ? ms.filter(([m]) => !famDayDone(w, m, td)) : [];
   const t = today(), wk = Array.from({ length: 7 }, (_, i) => addDays(weekStart(t), i));
   const prayed = m => Object.values(Fam.prayers).reduce((n, p) => n + wk.filter(d => ((p.pray || {})[d] || {})[m]).length, 0);
-  return `<div class="grid"><section class="card"><h2>이번 주 숙제 현황</h2>
+  const last7 = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6));
+  const dot = (x, d) => { const f = x ? x.f : 0; return `<span class="wdot" title="${md(d)}${x ? ' · ' + Math.round(f * 100) + '%' : ''}" style="background:${!x ? 'var(--track)' : f >= 1 ? WOC : 'color-mix(in srgb,' + WOC + ' ' + Math.max(25, Math.round(f * 100)) + '%, var(--track))'}">${x && x.s ? '🏊' : ''}</span>`; };
+  const stat = m => { const st = Fam.stats[m]; if (!st) return `<tr><th>${chipOf(m)}</th><td colspan="3" class="muted">${famM(m).acct === false ? '계정 없이 참여 · 기록 없음' : '아직 기록이 없습니다'}</td></tr>`;
+    const b = st.book, r = st.last && st.last.review;
+    return `<tr><th>${chipOf(m)}</th><td><div class="wdots">${last7.map(d => dot((st.wo || {})[d], d)).join('')}</div><small class="muted">${st.streak ? '🔥 ' + st.streak + '일 연속' : '오늘 시작해 봐요'}</small></td>
+      <td>${b ? `📖 ${esc(b.title)}${b.pages ? `<div class="prog" style="margin:4px 0"><i style="width:${Math.min(100, Math.round(b.page / b.pages * 100))}%"></i></div><small class="muted">${b.page}/${b.pages}쪽</small>` : ''}` : '<span class="muted">읽는 책 없음</span>'}<br><small class="muted">올해 ${st.done || 0}권 다 읽음${st.readDays ? ' · 이번 주 ' + st.readDays + '번 기록' : ''}</small></td>
+      <td>${st.last ? `<small>최근 다 읽은 책</small><br><b>${esc(st.last.title)}</b>${r && r.stars ? ' ' + '★'.repeat(r.stars) : ''}${r && r.line ? `<br><small>“${esc(r.line)}”</small>` : ''}${r && r.text ? `<details><summary class="muted">독후감 보기</summary><p style="white-space:pre-wrap">${esc(r.text)}</p></details>` : ''}` : ''}</td></tr>`; };
+  const health = `<section class="card" style="grid-column:1/-1"><h2>운동 · 독서 현황</h2><p class="muted">최근 7일 운동(진할수록 많이 함) · 연속 운동 · 읽는 책</p>
+    <div style="overflow-x:auto"><table class="board stat"><tbody>${ms.map(([m]) => stat(m)).join('')}</tbody></table></div></section>`;
+  return `<div class="grid">${health}<section class="card"><h2>이번 주 숙제 현황</h2>
     ${w ? `<div style="overflow-x:auto"><table class="board"><thead><tr><th></th>${ds.map(d => `<th${d === td ? ' class="td"' : ''}>${d.replace('요일', '')}</th>`).join('')}<th>합계</th></tr></thead>
     <tbody>${ms.map(([m]) => `<tr><th>${chipOf(m)}</th>${ds.map(d => cell(m, d)).join('')}<td><b>${ds.filter(d => famDayDone(w, m, d)).length}</b>/${ds.length}</td></tr>`).join('')}</tbody></table></div>
     ${ds.includes(td) ? `<p class="muted" style="margin-top:10px">${todayLeft.length ? '오늘 아직: ' + todayLeft.map(([m]) => esc(famM(m).name)).join(', ') : '오늘 숙제를 모두 마쳤습니다. 감사합니다!'}</p>` : ''}` : '<p class="muted">아직 숙제가 없습니다.</p>'}
@@ -1206,8 +1351,8 @@ async function famAction(a, id, k, b) {
     case 'famshare': navigator.share({ title: Fam.doc.name, text: Fam.doc.name + ' 숙제방에 초대합니다. 구글로 로그인해 들어오세요.', url: location.origin + location.pathname + '?fam=' + Fam.id }).catch(() => {}); return true;
     case 'famkid': { const n = val('famKid'); if (!n) { $('famKid').focus(); return true; } const ms = famMembers(), mid = 'k' + uid(); famSet({ ...Fam.doc, members: { ...Fam.doc.members, [mid]: { name: n, acct: false, order: ms.length, color: FCOLORS[ms.length % FCOLORS.length] } } }); toast(n + ' 님을 추가했습니다'); return true; }
     case 'famren': { const n = prompt('이름', famM(id).name); if (n && n.trim()) famSet({ ...Fam.doc, members: { ...Fam.doc.members, [id]: { ...famM(id), name: n.trim() } } }); return true; }
-    case 'famrm': { if (!confirm(famM(id).name + ' 님을 가족방에서 내보낼까요? 적은 답은 남습니다.')) return true; const ms = { ...Fam.doc.members }; delete ms[id]; famSet({ ...Fam.doc, members: ms, uids: (Fam.doc.uids || []).filter(u => u !== id) }); if (Fam.act === id) Fam.act = Fam.me; return true; }
-    case 'famok': { const j = Fam.joins[id], n = famMembers().length; famSet({ ...Fam.doc, uids: [...new Set([...(Fam.doc.uids || []), id])], members: { ...Fam.doc.members, [id]: { name: j.name, acct: true, order: n, color: FCOLORS[n % FCOLORS.length] } } }); famDel('joins', id); toast(j.name + ' 님을 승인했습니다'); return true; }
+    case 'famrm': { if (!confirm(famM(id).name + ' 님을 가족방에서 내보낼까요? 적은 답은 남습니다.')) return true; const ms = { ...Fam.doc.members }; delete ms[id]; famSet({ ...Fam.doc, members: ms, uids: (Fam.doc.uids || []).filter(u => u !== id) }); if (Store.mode === 'cloud') Store.fs.collection('members').doc(id).delete().catch(() => {}); if (Fam.act === id) Fam.act = Fam.me; return true; }
+    case 'famok': { const j = Fam.joins[id], n = famMembers().length; if (Store.mode === 'cloud') await Store.fs.collection('members').doc(id).set({ fid: Fam.id, name: j.name, at: Date.now() }).catch(e => toast('개인 공간을 열지 못했습니다: ' + e.code)); famSet({ ...Fam.doc, uids: [...new Set([...(Fam.doc.uids || []), id])], members: { ...Fam.doc.members, [id]: { name: j.name, acct: true, order: n, color: FCOLORS[n % FCOLORS.length] } } }); famDel('joins', id); toast(j.name + ' 님을 승인했습니다'); return true; }
     case 'famreveal': famSet({ ...Fam.doc, reveal: k }); return true;
     case 'famunit': famSet({ ...Fam.doc, present: { ...(Fam.doc.present || {}), unit: k } }); return true;
     case 'famshift': { const P = Fam.doc.present || {}; famSet({ ...Fam.doc, present: { ...P, shift: (P.shift || 0) + 1 } }); return true; }
@@ -1228,7 +1373,7 @@ function famChange(e) {
 /* ───────── 운동 ─────────
    매일: 스트레칭 · 스쿼트 · 제자리 뛰기 · 플랭크 / 주 1회: 수영 */
 const WO_DEF = { squat: 100, jump: 100, jumpSets: 3, plankSec: 60, plankSets: 3, swimDay: '', stAm: '06:30', stPm: '22:30' };
-const woPlan = () => ({ ...WO_DEF, ...(S.settings.workout || {}) });
+const woPlan = () => ({ ...WO_DEF, ...(isMem() ? { swimDay: 'none' } : {}), ...(S.settings.workout || {}) });
 const woDay = d => S.workout[d] || {};
 const WOC = '#0EA5E9';
 function woParts(d) {
@@ -1291,9 +1436,9 @@ function vWorkout() {
     <p class="muted" style="margin-top:6px">진할수록 많이 한 날 · 남색은 수영한 날</p></section>`;
   const set = `<section class="card"><details><summary><b>목표 바꾸기</b></summary>
     <div class="woset"><label>아침 스트레칭 <input type="time" id="woSa" value="${P.stAm}"></label><label>자기 전 스트레칭 <input type="time" id="woSp" value="${P.stPm}"></label><label>스쿼트 <input type="number" id="woSq" value="${P.squat}"> 개</label><label>제자리 뛰기 한 번에 <input type="number" id="woJp" value="${P.jump}"> 번 · 하루 목표 <input type="number" id="woJs" value="${P.jumpSets}"> 회</label><label>플랭크 <input type="number" id="woPs" value="${P.plankSec}"> 초 × <input type="number" id="woPn" value="${P.plankSets}"> 번</label>
-    <label>수영 요일 <select id="woSd"><option value="">정하지 않음</option>${[1, 2, 3, 4, 5, 6, 0].map(i => `<option value="${i}"${String(P.swimDay) === String(i) ? ' selected' : ''}>${WD[i]}요일</option>`).join('')}</select></label></div>
+    <label>수영 요일 <select id="woSd"><option value="">정하지 않음</option><option value="none"${P.swimDay === 'none' ? ' selected' : ''}>수영 안 함</option>${[1, 2, 3, 4, 5, 6, 0].map(i => `<option value="${i}"${String(P.swimDay) === String(i) ? ' selected' : ''}>${WD[i]}요일</option>`).join('')}</select></label></div>
     <button class="btn" data-act="woplan" style="margin-top:8px">저장</button></details></section>`;
-  return `<div class="grid">${daily}<div style="display:grid;gap:20px;align-content:start">${swim}${week}${set}</div></div>`;
+  return `<div class="grid">${daily}<div style="display:grid;gap:20px;align-content:start">${P.swimDay === 'none' ? '' : swim}${week}${set}</div></div>`;
 }
 async function woAction(a, k, b) {
   switch (a) {
@@ -1323,14 +1468,14 @@ function vSettings() {
     <h3>첫 화면 인사 호칭</h3><div class="row2"><input type="text" id="pName" value="${esc((S.settings.profile || {}).name || '')}" placeholder="비워 두면 호칭 없이 인사" aria-label="호칭"><button class="btn sm" data-act="pname">저장</button></div>
     <h3>화면</h3><div class="pills">${[['','자동'],['dark','어둡게'],['light','밝게']].map(([k, n]) => `<button data-act="theme" data-k="${k}" aria-pressed="${(S.settings.ui || {}).theme === k || (!(S.settings.ui || {}).theme && !k)}">${n}</button>`).join('')}</div>
   </section>${Store.mode === 'local' ? `<section class="card"><h2>Firebase 연결 도우미</h2><p class="muted">본인 구글 메일을 넣으면 <b>확인 코드</b>를 만들어 줍니다. firebase-config.js의 ownerHash 칸에 이 코드를 넣으면, 공개 저장소에 메일 주소를 적지 않아도 됩니다. 메일은 이 기기 밖으로 나가지 않습니다.</p>
-    <div class="row2"><input type="email" id="ohMail" placeholder="내구글메일@gmail.com" aria-label="구글 메일"><button class="btn sm" data-act="ohmake">코드 만들기</button></div><p id="ohOut" class="muted" style="word-break:break-all"></p></section>` : ''}<section class="card"><h2>Claude 연결 (선택)</h2>
+    <div class="row2"><input type="email" id="ohMail" placeholder="내구글메일@gmail.com" aria-label="구글 메일"><button class="btn sm" data-act="ohmake">코드 만들기</button></div><p id="ohOut" class="muted" style="word-break:break-all"></p></section>` : ''}${isMem() ? '' : `<section class="card"><h2>Claude 연결 (선택)</h2>
     <p class="muted">주보를 올리면 숙제 답을 Claude가 바로 정리해 줍니다. Anthropic Console에서 만든 API 키가 필요하고, 쓴 만큼 요금이 나옵니다(한 주 숙제 기준 수백 원 정도). 키는 <b>이 기기에만</b> 저장되고 다른 곳으로 보내지지 않습니다.</p>
     <div class="row2"><input type="password" id="akIn" placeholder="${localStorage.getItem('myportal-ak') ? '저장됨 (바꾸려면 새 키 입력)' : 'sk-ant-…'}" aria-label="Claude API 키"><button class="btn sm" data-act="aksave">저장</button>${localStorage.getItem('myportal-ak') ? '<button class="btn sm" data-act="akdel">지우기</button>' : ''}</div>
   </section><section class="card"><h2>요일별 수업 계획</h2>
     ${SUBJECTS.map(s => `<div style="margin:8px 0"><b>${esc(s.name)}</b><div class="pills">${[1,2,3,4,5,6,0].map(i => `<button data-act="plan" data-sub="${s.id}" data-k="${i}" aria-pressed="${plan(s.id).includes(i)}">${WD[i]}</button>`).join('')}</div></div>`).join('')}
   </section><section class="card"><h2>과외 선생님 지침</h2><p class="muted">claude.ai에서 과목별 프로젝트를 만들고, 지침 칸에 붙여 넣으세요.</p>
     ${SUBJECTS.map(s => `<button class="btn" style="margin:4px 6px 4px 0" data-act="tutorset" data-sub="${s.id}">${esc(s.name)} 지침 복사</button>`).join('')}
-  </section></div>`;
+  </section>`}</div>`;
 }
 function applyTheme() { const t = (S.settings.ui || {}).theme; if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
 
@@ -1356,7 +1501,7 @@ document.addEventListener('click', async e => {
     case 'rday': b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); break;
     case 'addroutine': { const t = val('rTitle'); if (!t) { $('rTitle').focus(); break; } const days = [...document.querySelectorAll('#rDays [aria-pressed=true]')].map(x => +x.dataset.k); if (!days.length) { toast('요일을 골라 주세요'); break; } put('routines', uid(), { time: val('rTime') || '00:00', title: t, days, created: Date.now() }); break; }
     case 'delroutine': { const o = S.routines[id]; del('routines', id); toast('루틴을 지웠습니다', () => put('routines', id, o)); break; }
-    case 'preset': { const have = new Set(Object.values(S.routines).map(r => r.title)); let n = 0; PRESET.forEach(([t, ti, d]) => { if (!have.has(ti)) { put('routines', uid(), { time: t, title: ti, days: d, created: Date.now() }); n++; } }); toast(n ? `추천 루틴 ${n}개를 넣었습니다` : '이미 들어 있습니다'); break; }
+    case 'preset': { const have = new Set(Object.values(S.routines).map(r => r.title)); let n = 0; PRESET.filter(p => !isMem() || !/중국어/.test(p[1])).forEach(([t, ti, d]) => { if (!have.has(ti)) { put('routines', uid(), { time: t, title: ti, days: d, created: Date.now() }); n++; } }); toast(n ? `추천 루틴 ${n}개를 넣었습니다` : '이미 들어 있습니다'); break; }
     case 'sub': studySub = k; studyLesson = null; render(); break;
     case 'lesson': studyLesson = id; render(); break;
     case 'rdone': put('checks', today(), { done: { ...doneMap(today()), [id]: true } }); toast('잘하셨습니다', () => { const dm = { ...doneMap(today()) }; delete dm[id]; put('checks', today(), { done: dm }); }); break;
@@ -1393,6 +1538,11 @@ document.addEventListener('click', async e => {
     case 'mood': { const cur = dPend && dPend.date === sel ? dPend.mood : (S.diary[sel] || {}).mood; queueDiary({ mood: cur === +k ? 0 : +k, text: $('dText').value }); document.querySelectorAll('.moods button').forEach(x => x.setAttribute('aria-pressed', x === b && cur !== +k)); break; }
     case 'addbook': { const t = val('bTitle'); if (!t) { $('bTitle').focus(); break; } const nid = uid(); put('books', nid, { title: t, author: val('bAuthor'), pages: +val('bPages') || 0, status: 'reading', created: Date.now(), finished: '' }); bookSel = nid; render(); break; }
     case 'book': bookSel = id; render(); break;
+    case 'bstar': bookReviewSave({ stars: (S.books[bookSel].review || {}).stars === +k ? 0 : +k }); break;
+    case 'btpl': { const t = $('bReview'); if (t && !t.value.trim()) { t.value = BTPL; t.focus(); } break; }
+    case 'brsave': bookReviewSave({}); toast('독후감을 저장했습니다'); break;
+    case 'phview': phView(id); break;
+    case 'phdel': phRemove(id, k); break;
     case 'addread': { const to = +val('eTo') || 0, note = val('eNote'); if (!to && !note) { $('eNote').focus(); break; } const bk = S.books[bookSel]; put('reads', uid(), { book: bookSel, date: val('eDate') || today(), to, note, created: Date.now() }); if (bk.pages && to >= bk.pages && bk.status !== 'done') { put('books', bookSel, { ...bk, status: 'done', finished: today() }); toast('완독을 축하합니다'); } break; }
     case 'delread': { const o = S.reads[id]; del('reads', id); toast('삭제했습니다', () => put('reads', id, o)); break; }
     case 'delbook': { const bid = bookSel, o = S.books[bid], rs = Object.entries(S.reads).filter(([, r]) => r.book === bid); del('books', bid); rs.forEach(([r]) => del('reads', r)); bookSel = null; render(); toast('책을 지웠습니다', () => { put('books', bid, o); rs.forEach(([r, v]) => put('reads', r, v)); }); break; }
@@ -1463,6 +1613,8 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   if (famChange(e)) return;
+  if (e.target.dataset && e.target.dataset.phup) { phUpload(e.target); return; }
+  if (['bLine', 'bReview', 'bShare'].includes(e.target.id) && bookSel) { bookReviewSave({}, true); return; }
   if (e.target.id && e.target.id.startsWith('my-')) { const h = HW(), k = e.target.id.slice(3); put('hw', h.date, { ...h, mine: { ...(h.mine || {}), [k]: e.target.value } }); }
   if (e.target.id === 'jUp') { const f = e.target.files[0]; if (f) f.arrayBuffer().then(buf => { Inbox.put('files', { id: Date.now() + '-' + f.name, name: f.name, type: f.type, size: f.size, at: Date.now(), data: buf.slice(0) }).then(loadFiles); importJuboFile(buf, f.name); }); e.target.value = ''; }
   if (e.target.id === 'fUp') { (async () => { const at = Date.now(); let n = 0; for (const f of e.target.files) { await Inbox.put('files', { id: at + '-' + n + '-' + f.name, name: f.name, type: f.type, size: f.size, at, data: await f.arrayBuffer() }); n++; } e.target.value = ''; await loadFiles(); toast(n + '개 파일을 올렸습니다'); })().catch(err => toast('파일을 저장하지 못했습니다: ' + err.message)); }
