@@ -36,7 +36,7 @@ async function copy(text) {
 }
 
 /* ───────── 저장소 ───────── */
-const COLS = ['routines','checks','todos','diary','books','reads','bible','notes','progress','cards','studylog','settings','jubo','hw','prayer','ptopics','workout'];
+const COLS = ['routines','checks','todos','diary','books','reads','bible','notes','progress','cards','studylog','settings','jubo','hw','prayer','ptopics','workout','tlog'];
 const S = {}; COLS.forEach(c => S[c] = {});
 const Store = { mode: 'loading', uid: null, email: '', fs: null, refs: {}, q: {}, member: false, personal: '' };
 const isMem = () => Store.member && Store.mode === 'cloud';
@@ -294,7 +294,7 @@ function render() {
   if (Store.mode === 'member') { main.innerHTML = vFam(); return; }
   if (Store.mode === 'denied') { main.innerHTML = '<div class="lock card"><h2>주인만 사용할 수 있습니다</h2><p class="muted">' + esc(Store.email) + ' 계정은 이 포털에 등록되어 있지 않습니다.<br>가족이라면 관리자에게 받은 초대 링크로 들어와 주세요.</p></div>'; return; }
   if (isMem() && (route === 'study' || route === 'review')) route = 'home';
-  const V = { home: vHome, todo: vTodo, study: vStudy, review: vReview, diary: vDiary, books: vBooks, faith: vFaith, workout: vWorkout, settings: vSettings }[route] || vHome;
+  const V = { home: vHome, todo: vTodo, study: vStudy, review: vReview, diary: vDiary, books: vBooks, faith: vFaith, workout: () => woView === 'log' ? vTlog() : vWorkout(), settings: vSettings }[route] || vHome;
   main.innerHTML = segFor(route) + V();
 }
 main.addEventListener('focusout', () => setTimeout(() => { if (pending) render(); }, 0));
@@ -546,8 +546,11 @@ function vDiary() {
   <div class="g2"><section class="card">
     <div class="hd"><div class="row2"><button class="btn sm" data-act="dprev" aria-label="이전 날">◀</button><b>${md(sel)}</b><button class="btn sm" data-act="dnext" aria-label="다음 날">▶</button>${sel !== today() ? '<button class="btn sm" data-act="dtoday">오늘</button>' : ''}</div><span class="muted" id="dstat">${dPend ? '저장 중…' : e.updated ? '저장됨 ' + new Date(e.updated).toTimeString().slice(0, 5) : ''}</span></div>
     <div class="moods">${MOODS.map(([n, c], i) => `<button data-act="mood" data-k="${i + 1}" aria-pressed="${mood === i + 1}"><span class="dot" style="background:${c}"></span>${n}</button>`).join('')}</div>
-    <textarea id="dText" rows="12" placeholder="오늘 있었던 일, 감사한 일, 내일의 다짐…" aria-label="일기">${esc(txt)}</textarea>
-    <div class="phs">${phThumbs(e.photos, 'diary:' + sel)}${phAdd('diary:' + sel)}</div>
+    ${dRead ? `<article class="paper"><div class="pdate">${md(sel)}${mood ? ` · <span class="dot" style="background:${MOODS[mood - 1][1]}"></span> ${MOODS[mood - 1][0]}` : ''}</div>${txt.trim() || (e.photos || []).length ? richText(txt, e.photos) : '<p class="muted">아직 쓴 일기가 없습니다.</p>'}</article>
+    <div class="row2" style="margin-top:10px"><button class="btn" data-act="dread">✏️ 고쳐 쓰기</button></div>` : `<textarea id="dText" rows="12" placeholder="오늘 있었던 일, 감사한 일, 내일의 다짐…" aria-label="일기">${esc(txt)}</textarea>
+    <div class="row2" style="margin:8px 0"><button class="btn sm" data-act="dread">📖 예쁘게 보기</button><span class="muted" style="font-size:13px">사진의 <b>↳ 글에 넣기</b>로 사진 자리를 정해요</span></div>
+    <div class="phs">${phThumbs(e.photos, 'diary:' + sel)}${phAdd('diary:' + sel)}</div>`}
+    ${S.diary[sel] || txt ? `<div class="row2" style="margin-top:14px;justify-content:flex-end"><button class="btn sm del" data-act="ddel">🗑 이 날 일기 지우기</button></div>` : ''}
   </section><section class="card"><h2>지난 일기</h2><input type="search" id="dSearch" value="${esc(diaryQ)}" placeholder="검색" aria-label="지난 일기 검색" style="width:100%;margin:10px 0">
     ${past.map(d => `<div class="entry"><div class="eh"><a href="#diary" data-act="dgo" data-k="${d}">${md(d)}</a>${S.diary[d].mood ? `<span class="dot" style="background:${MOODS[S.diary[d].mood - 1][1]}"></span>` : ''}${(S.diary[d].photos || []).length ? ` <small class="muted">📷 ${S.diary[d].photos.length}</small>` : ''}</div><p>${esc(((DEC[d] && DEC[d].text) || '').slice(0, 120))}</p></div>`).join('') || '<p class="empty">' + (q ? '검색 결과가 없습니다.' : '아직 지난 일기가 없습니다.') + '</p>'}
   </section></div>`;
@@ -603,7 +606,38 @@ async function photoLoad(id) {
 }
 function photoDel(id) { delete PH[id]; if (Store.mode === 'cloud') Store.refs.photos.doc(id).delete().catch(() => {}); else localStorage.removeItem('myportal-ph-' + id); }
 const phThumbs = (ids, ctx) => (ids || []).map(id => { if (!PH[id]) setTimeout(() => photoLoad(id), 0); const v = PH[id];
-  return `<span class="ph"><img data-ph="${esc(id)}"${/^data:/.test(v || '') ? ` src="${v}"` : ''} alt="사진" data-act="phview" data-id="${esc(id)}"><button class="x" data-act="phdel" data-id="${esc(id)}" data-k="${esc(ctx)}" aria-label="사진 지우기">×</button></span>`; }).join('');
+  return `<span class="ph"><img data-ph="${esc(id)}"${/^data:/.test(v || '') ? ` src="${v}"` : ''} alt="사진" data-act="phview" data-id="${esc(id)}"><button class="x" data-act="phdel" data-id="${esc(id)}" data-k="${esc(ctx)}" aria-label="사진 지우기">×</button><b class="phn">${(ids || []).indexOf(id) + 1}</b><button class="phin" data-act="phins" data-id="${esc(id)}" data-k="${esc(ctx)}" aria-label="사진 ${(ids || []).indexOf(id) + 1}을 글에 넣기">↳ 글에 넣기</button></span>`; }).join('');
+/* 글 속 사진: [사진1] 표시 자리에 사진이 들어갑니다 */
+const PHTOK = /\[사진\s*(\d+)\]/g;
+const phCaret = {};
+document.addEventListener('focusout', e => { if (e.target.id === 'dText' || e.target.id === 'bReview') phCaret[e.target.id] = e.target.selectionStart; });
+function phInsertAt(text, pos, toks) {
+  text = text || ''; if (pos == null || pos > text.length) pos = text.length;
+  const before = text.slice(0, pos), after = text.slice(pos), ins = toks.map(n => `[사진${n}]`).join('\n'), head = before + (before && !before.endsWith('\n') ? '\n' : '') + ins;
+  phInsertAt.end = head.length; return head + (after.startsWith('\n') ? '' : '\n') + after;
+}
+function phRenum(text, n) { return (text || '').replace(PHTOK, (m, k) => +k === n ? '' : +k > n ? `[사진${+k - 1}]` : m).replace(/\n{3,}/g, '\n\n'); }
+function richText(text, ids) {
+  ids = ids || []; const used = new Set();
+  const fig = n => { const id = ids[n - 1]; if (!id) return ''; used.add(id); if (!PH[id]) setTimeout(() => photoLoad(id), 0); const v = PH[id];
+    return `<figure class="pfig"><img data-ph="${esc(id)}"${/^data:/.test(v || '') ? ` src="${v}"` : ''} alt="사진 ${n}" data-act="phview" data-id="${esc(id)}"></figure>`; };
+  const html = (text || '').split(/\n{2,}/).map(par => {
+    const parts = par.split(/(\[사진\s*\d+\])/);
+    return parts.map(p => { const m = /^\[사진\s*(\d+)\]$/.exec(p); if (m) return fig(+m[1]);
+      const t = p.replace(/^\n+|\n+$/g, ''); if (!t.trim()) return '';
+      return t.split('\n').map(l => /^■/.test(l) ? `<h4>${esc(l.replace(/^■\s*/, ''))}</h4>` : l.trim() ? `<p>${esc(l)}</p>` : '').join(''); }).join('');
+  }).join('');
+  const rest = ids.filter(id => !used.has(id));
+  return html + (rest.length ? `<div class="pgal">${rest.map(id => { if (!PH[id]) setTimeout(() => photoLoad(id), 0); const v = PH[id]; return `<img data-ph="${esc(id)}"${/^data:/.test(v || '') ? ` src="${v}"` : ''} alt="사진" data-act="phview" data-id="${esc(id)}">`; }).join('')}</div>` : '');
+}
+async function phIns(id, ctx) {
+  const { kind, id: oid } = phOwner(ctx), ta = $(kind === 'diary' ? 'dText' : 'bReview'); if (!ta) return;
+  const ids = kind === 'diary' ? (S.diary[oid] || {}).photos || [] : (S.books[oid] || {}).photos || [], n = ids.indexOf(id) + 1; if (!n) return;
+  const pos = phCaret[ta.id] != null ? phCaret[ta.id] : ta.value.length;
+  ta.value = phInsertAt(ta.value, pos, [n]); phCaret[ta.id] = phInsertAt.end;
+  if (kind === 'diary') { queueDiary({ text: ta.value }); await flushDiary(); } else bookReviewSave({}, true);
+  toast(`[사진${n}]을 글에 넣었습니다 · 📖 예쁘게 보기에서 확인하세요`);
+}
 const phAdd = ctx => `<label class="btn sm phadd">📷 사진 올리기<input type="file" accept="image/*" multiple hidden data-phup="${esc(ctx)}"></label>`;
 function phOwner(ctx) { const [kind, id] = [ctx.slice(0, ctx.indexOf(':')), ctx.slice(ctx.indexOf(':') + 1)]; return { kind, id }; }
 async function phUpload(input) {
@@ -614,20 +648,25 @@ async function phUpload(input) {
   const ids = [];
   for (const f of files) { try { ids.push(await photoSave(await shrink(f), kind === 'diary')); } catch (e) { toast('사진 저장 실패: ' + (e.code || e.message)); } }
   if (!ids.length) return;
-  if (kind === 'book') { const b = S.books[id]; if (b) put('books', id, { ...b, photos: [...(b.photos || []), ...ids] }); }
+  if (kind === 'book') { const b = S.books[id]; if (b) { const ta = $('bReview'), all = [...(b.photos || []), ...ids], toks = ids.map(x => all.indexOf(x) + 1);
+    const cur = ta ? ta.value : (b.review || {}).text || '', txt = phInsertAt(cur, phCaret.bReview, toks); phCaret.bReview = phInsertAt.end; if (ta) ta.value = txt;
+    put('books', id, { ...b, photos: all, review: { ...(b.review || {}), text: txt, updated: Date.now() } }); } }
   if (kind === 'diary') {
     await flushDiary();
-    const e = S.diary[id], text = DEC[id] ? DEC[id].text : '';
-    put('diary', id, { enc: e && e.enc ? e.enc : await Crypt.enc(text), mood: (e || {}).mood || 0, updated: Date.now(), photos: [...((e || {}).photos || []), ...ids] });
-    if (!DEC[id]) DEC[id] = { enc: S.diary[id].enc, text };
+    const e = S.diary[id], all = [...((e || {}).photos || []), ...ids], text = phInsertAt(DEC[id] ? DEC[id].text : '', phCaret.dText, ids.map(x => all.indexOf(x) + 1)), enc = await Crypt.enc(text); phCaret.dText = phInsertAt.end;
+    DEC[id] = { enc, text };
+    put('diary', id, { enc, mood: (e || {}).mood || 0, updated: Date.now(), photos: all });
   }
   toast('사진 ' + ids.length + '장을 올렸습니다');
 }
-function phRemove(id, ctx) {
+async function phRemove(id, ctx) {
   const { kind, id: oid } = phOwner(ctx);
   if (!confirm('이 사진을 지울까요?')) return;
   const col = kind === 'book' ? 'books' : 'diary', o = S[col][oid]; if (!o) return;
-  put(col, oid, { ...o, photos: (o.photos || []).filter(x => x !== id) }); photoDel(id);
+  const n = (o.photos || []).indexOf(id) + 1, photos = (o.photos || []).filter(x => x !== id);
+  if (kind === 'book') put(col, oid, { ...o, photos, review: o.review ? { ...o.review, text: phRenum(o.review.text, n) } : o.review });
+  else { await flushDiary(); const text = phRenum(DEC[oid] ? DEC[oid].text : '', n), enc = await Crypt.enc(text); DEC[oid] = { enc, text }; put(col, oid, { ...S.diary[oid], enc, photos }); }
+  photoDel(id);
 }
 function phView(id) {
   const v = PH[id]; if (!/^data:/.test(v || '')) return;
@@ -637,15 +676,21 @@ function phView(id) {
 
 /* 독서 */
 const BTPL = '■ 이 책을 고른 이유\n\n■ 기억에 남는 내용·구절\n\n■ 느낀 점\n\n■ 나에게 적용할 점\n\n■ 이런 사람에게 추천해요\n';
+let bRead = false, dRead = false;
 function bookReview(id, b) {
   const r = b.review || {};
-  return `<h3>독후감 · 서평</h3>
+  if (bRead) return `<div class="hd" style="margin-top:14px"><h3 style="margin:0">독후감 · 서평</h3><button class="btn sm" data-act="bread">✏️ 고쳐 쓰기</button></div>
+    <article class="paper"><div class="pdate">${esc(b.author || '')}${r.updated ? (b.author ? ' · ' : '') + md(ymd(new Date(r.updated))) : ''}</div><h2 class="ptitle">${esc(b.title)}</h2>
+      ${r.stars ? `<div class="pstars">${'★'.repeat(r.stars)}<span>${'★'.repeat(5 - r.stars)}</span></div>` : ''}
+      ${r.line ? `<blockquote>${esc(r.line)}</blockquote>` : ''}
+      ${r.text || (b.photos || []).length ? richText(r.text, b.photos) : '<p class="muted">아직 독후감이 없습니다.</p>'}</article>`;
+  return `<div class="hd" style="margin-top:14px"><h3 style="margin:0">독후감 · 서평</h3><button class="btn sm" data-act="bread">📖 예쁘게 보기</button></div>
     <div class="stars" role="group" aria-label="별점">${[1, 2, 3, 4, 5].map(n => `<button data-act="bstar" data-k="${n}" aria-pressed="${(r.stars || 0) >= n}" aria-label="${n}점">★</button>`).join('')}${r.stars ? `<small class="muted">${r.stars}점</small>` : '<small class="muted">별점</small>'}</div>
     <input type="text" id="bLine" value="${esc(r.line || '')}" placeholder="한 줄 평 (예: 다시 읽고 싶은 따뜻한 책)" aria-label="한 줄 평" style="margin:6px 0">
     <textarea id="bReview" rows="8" placeholder="책을 읽고 느낀 점, 기억하고 싶은 내용, 나에게 적용할 점을 자유롭게 적어 보세요" aria-label="독후감">${esc(r.text || '')}</textarea>
     <div class="row2" style="margin-top:6px;flex-wrap:wrap">${r.text ? '' : '<button class="btn sm" data-act="btpl">독후감 틀 넣기</button>'}<label class="muted"><input type="checkbox" id="bShare"${r.share ? ' checked' : ''}> 가족방에 독후감 보여 주기</label><button class="btn sm pri" data-act="brsave" style="margin-left:auto">저장</button></div>
     ${r.updated ? `<p class="muted" style="margin:4px 0 0">저장됨 · ${md(ymd(new Date(r.updated)))}</p>` : ''}
-    <h3>사진</h3><p class="muted" style="margin-top:-4px">책 표지, 밑줄 친 쪽, 읽는 모습 등</p>
+    <h3>사진</h3><p class="muted" style="margin-top:-4px">책 표지, 밑줄 친 쪽 등 · 사진의 <b>↳ 글에 넣기</b>를 누르면 커서 자리에 [사진1]이 들어가고, 📖 예쁘게 보기에서 그 자리에 사진이 나옵니다</p>
     <div class="phs">${phThumbs(b.photos, 'book:' + id)}${phAdd('book:' + id)}</div>`;
 }
 function bookReviewSave(patch, quiet) {
@@ -665,14 +710,15 @@ function vBooks() {
   if (bookSel) {
     const b = S.books[bookSel], p = bookPage(bookSel), pct = b.pages ? Math.min(100, Math.round(p / b.pages * 100)) : 0;
     const rs = Object.entries(S.reads).filter(([, r]) => r.book === bookSel).sort((a, c) => (c[1].date || '').localeCompare(a[1].date || ''));
+    const delBtn = `<div class="row2" style="margin-top:16px;justify-content:flex-end"><button class="btn sm del" data-act="delbook">🗑 이 책 지우기</button></div>`;
     det = `<div class="hd"><div><h2>${esc(b.title)}</h2><span class="muted">${esc(b.author || '')}${b.pages ? ' · 총 ' + b.pages + '쪽' : ''}</span></div>
       <select id="bSt" aria-label="상태">${groups.map(([k, n]) => `<option value="${k}"${b.status === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
       ${b.pages ? `<div class="prog"><i style="width:${pct}%"></i></div><p class="muted">${p}쪽까지 · ${pct}%</p>` : ''}
       <div class="row2"><input type="date" id="eDate" value="${today()}" aria-label="날짜"><input type="number" id="eTo" placeholder="몇 쪽까지" aria-label="쪽"></div>
       <textarea id="eNote" rows="3" style="margin-top:8px" placeholder="느낀 점, 인상 깊은 구절" aria-label="독서 메모"></textarea>
-      <div class="row2" style="margin-top:6px"><button class="btn pri" data-act="addread">기록</button><button class="btn sm" data-act="delbook" style="margin-left:auto">책 삭제</button></div>
+      <div class="row2" style="margin-top:6px"><button class="btn pri" data-act="addread">기록</button></div>
       ${bookReview(bookSel, b)}
-      <h3>기록 ${rs.length}개</h3>${rs.map(([id, r]) => `<div class="entry"><div class="eh"><span>${md(r.date)}${r.to ? ' · ' + esc(r.to) + '쪽까지' : ''}</span><button class="x" data-act="delread" data-id="${esc(id)}" aria-label="삭제">×</button></div>${r.note ? `<p>${esc(r.note)}</p>` : ''}</div>`).join('')}`;
+      <h3>기록 ${rs.length}개</h3>${rs.map(([id, r]) => `<div class="entry"><div class="eh"><span>${md(r.date)}${r.to ? ' · ' + esc(r.to) + '쪽까지' : ''}</span><button class="x" data-act="delread" data-id="${esc(id)}" aria-label="삭제">×</button></div>${r.note ? `<p>${esc(r.note)}</p>` : ''}</div>`).join('')}${delBtn}`;
   }
   return `<p class="sub">올해 다 읽은 책 ${bs.filter(([, b]) => b.status === 'done' && (b.finished || '').startsWith(y)).length}권</p>
   <div class="g2"><section class="card"><div class="row2"><input type="text" id="bTitle" placeholder="책 제목" aria-label="책 제목"><input type="text" id="bAuthor" placeholder="지은이" aria-label="지은이"><input type="number" id="bPages" placeholder="쪽수" aria-label="쪽수"><button class="btn pri" data-act="addbook">추가</button></div>
@@ -1083,11 +1129,11 @@ const FKEY = 'myportal-family', FIDKEY = 'myportal-fam';
 const famParam = new URLSearchParams(location.search).get('fam');
 if (famParam) { try { localStorage.setItem(FIDKEY, famParam); } catch (e) {} }
 const FCOLORS = ['#3346D3', '#D9622B', '#2E9A5A', '#A855F7', '#E0457B', '#0EA5E9', '#CA8A04'];
-const Fam = { id: null, doc: null, weeks: {}, answers: {}, prayers: {}, joins: {}, stats: {}, state: 'none', me: null, act: null, admin: false, refs: null, offs: [], retry: null };
+const Fam = { id: null, doc: null, weeks: {}, answers: {}, prayers: {}, joins: {}, stats: {}, cheers: {}, chal: {}, state: 'none', me: null, act: null, admin: false, refs: null, offs: [], retry: null };
 let famTab = 'hw', famDay = null, famWeek = null, famOpen = {};
 
 const clean = o => JSON.parse(JSON.stringify(o));
-function famLocalSave() { if (Store.mode !== 'local') return; try { localStorage.setItem(FKEY, JSON.stringify({ id: Fam.id, doc: Fam.doc, weeks: Fam.weeks, answers: Fam.answers, prayers: Fam.prayers, stats: Fam.stats })); } catch (e) {} }
+function famLocalSave() { if (Store.mode !== 'local') return; try { localStorage.setItem(FKEY, JSON.stringify({ id: Fam.id, doc: Fam.doc, weeks: Fam.weeks, answers: Fam.answers, prayers: Fam.prayers, stats: Fam.stats, cheers: Fam.cheers, chal: Fam.chal })); } catch (e) {} }
 function famPut(col, id, data) { data = clean(data); Fam[col] = { ...Fam[col], [id]: data }; if (Store.mode === 'local') famLocalSave(); else Fam.refs.collection(col).doc(id).set(data).catch(e => toast('저장 실패: ' + (e.code || e.message))); render(); }
 function famDel(col, id) { const n = { ...Fam[col] }; delete n[id]; Fam[col] = n; if (Store.mode === 'local') famLocalSave(); else Fam.refs.collection(col).doc(id).delete().catch(e => toast('삭제 실패: ' + (e.code || e.message))); render(); }
 function famSet(doc) { doc = clean(doc); Fam.doc = doc; if (Store.mode === 'local') famLocalSave(); else Fam.refs.set(doc).catch(e => toast('저장 실패: ' + (e.code || e.message))); render(); }
@@ -1102,7 +1148,7 @@ function famInit() {
 }
 function famListen(fid, admin) {
   Fam.offs.forEach(f => f()); Fam.offs = []; clearTimeout(Fam.retry);
-  Object.assign(Fam, { id: fid, admin, me: Store.uid, doc: null, weeks: {}, answers: {}, prayers: {}, joins: {}, stats: {}, state: 'loading' });
+  Object.assign(Fam, { id: fid, admin, me: Store.uid, doc: null, weeks: {}, answers: {}, prayers: {}, joins: {}, stats: {}, cheers: {}, chal: {}, state: 'loading' });
   if (!Fam.act) Fam.act = Store.uid;
   const r = Fam.refs = Store.fs.collection('families').doc(fid);
   Fam.offs.push(r.onSnapshot(s => {
@@ -1111,7 +1157,7 @@ function famListen(fid, admin) {
     if (!admin && Store.mode === 'member' && Store.personal !== 'trying' && Store.personal !== 'on') memberPersonal();
     if (admin && first) famBackfill();
     if (!Fam.doc.members[Fam.act]) Fam.act = Fam.me;
-    if (first) { setTimeout(famStats, 1500); ['weeks', 'answers', 'prayers', 'stats'].concat(admin ? ['joins'] : []).forEach(c => Fam.offs.push(r.collection(c).onSnapshot(q => { const o = {}; q.forEach(d => { o[d.id] = d.data(); }); Fam[c] = o; if (c === 'answers' || c === 'weeks') famMerge(); render(); }, e => console.warn(c, e.code)))); }
+    if (first) { setTimeout(famStats, 1500); ['weeks', 'answers', 'prayers', 'stats', 'cheers', 'chal'].concat(admin ? ['joins'] : []).forEach(c => Fam.offs.push(r.collection(c).onSnapshot(q => { const o = {}; q.forEach(d => { o[d.id] = d.data(); }); Fam[c] = o; if (c === 'answers' || c === 'weeks') famMerge(); if (c === 'cheers') famCheerNote(); render(); }, e => console.warn(c, e.code)))); }
     render();
   }, e => { if (admin) { Fam.state = 'error'; toast('가족방을 열지 못했습니다: ' + e.code); render(); } else famWait(fid); }));
 }
@@ -1126,11 +1172,12 @@ function famStats() {
     const reading = Object.entries(S.books).filter(([, b]) => b.status === 'reading').sort((a, b) => (b[1].created || 0) - (a[1].created || 0))[0];
     const y = String(new Date().getFullYear());
     const done = Object.values(S.books).filter(b => b.status === 'done' && (b.finished || '').startsWith(y)).sort((a, b) => (b.finished || '').localeCompare(a.finished || ''));
-    const share = b => b && b.review && b.review.share ? { line: b.review.line || '', stars: b.review.stars || 0, text: (b.review.text || '').slice(0, 2000) } : (b && b.review && b.review.stars ? { stars: b.review.stars } : null);
+    const share = b => b && b.review && b.review.share ? { line: b.review.line || '', stars: b.review.stars || 0, text: (b.review.text || '').replace(PHTOK, '').replace(/\n{3,}/g, '\n\n').slice(0, 2000) } : (b && b.review && b.review.stars ? { stars: b.review.stars } : null);
     const data = { mid: me, at: Date.now(), wo, streak: streakOf(days),
       book: reading ? { title: reading[1].title, page: bookPage(reading[0]), pages: +reading[1].pages || 0 } : null,
       done: done.length, last: done[0] ? { title: done[0].title, review: share(done[0]) } : null,
-      readDays: Object.values(S.reads).filter(r => r.date > addDays(t, -7)).length };
+      readDays: Object.values(S.reads).filter(r => r.date > addDays(t, -7)).length,
+      rd: [...new Set(Object.values(S.reads).map(r => r.date).filter(d => d > addDays(t, -14) && d <= t))].sort() };
     const old = Fam.stats[me]; if (old && JSON.stringify({ ...old, at: 0 }) === JSON.stringify({ ...data, at: 0 })) return;
     famPut('stats', me, data);
   }, 1200);
@@ -1265,16 +1312,67 @@ function famBoard() {
   const dot = (x, d) => { const f = x ? x.f : 0; return `<span class="wdot" title="${md(d)}${x ? ' · ' + Math.round(f * 100) + '%' : ''}" style="background:${!x ? 'var(--track)' : f >= 1 ? WOC : 'color-mix(in srgb,' + WOC + ' ' + Math.max(25, Math.round(f * 100)) + '%, var(--track))'}">${x && x.s ? '🏊' : ''}</span>`; };
   const stat = m => { const st = Fam.stats[m]; if (!st) return `<tr><th>${chipOf(m)}</th><td colspan="3" class="muted">${famM(m).acct === false ? '계정 없이 참여 · 기록 없음' : '아직 기록이 없습니다'}</td></tr>`;
     const b = st.book, r = st.last && st.last.review;
-    return `<tr><th>${chipOf(m)}</th><td><div class="wdots">${last7.map(d => dot((st.wo || {})[d], d)).join('')}</div><small class="muted">${st.streak ? '🔥 ' + st.streak + '일 연속' : '오늘 시작해 봐요'}</small></td>
-      <td>${b ? `📖 ${esc(b.title)}${b.pages ? `<div class="prog" style="margin:4px 0"><i style="width:${Math.min(100, Math.round(b.page / b.pages * 100))}%"></i></div><small class="muted">${b.page}/${b.pages}쪽</small>` : ''}` : '<span class="muted">읽는 책 없음</span>'}<br><small class="muted">올해 ${st.done || 0}권 다 읽음${st.readDays ? ' · 이번 주 ' + st.readDays + '번 기록' : ''}</small></td>
+    return `<tr><th>${chipOf(m)}</th><td><div class="wdots">${last7.map(d => dot((st.wo || {})[d], d)).join('')}</div><small class="muted">${st.streak ? '🔥 ' + st.streak + '일 연속' : '오늘 시작해 봐요'}</small> ${cheerBtn(m, 'wo')}</td>
+      <td>${b ? `📖 ${esc(b.title)}${b.pages ? `<div class="prog" style="margin:4px 0"><i style="width:${Math.min(100, Math.round(b.page / b.pages * 100))}%"></i></div><small class="muted">${b.page}/${b.pages}쪽</small>` : ''}` : '<span class="muted">읽는 책 없음</span>'}<br>${cheerBtn(m, 'book')} <small class="muted">올해 ${st.done || 0}권 다 읽음${st.readDays ? ' · 이번 주 ' + st.readDays + '번 기록' : ''}</small></td>
       <td>${st.last ? `<small>최근 다 읽은 책</small><br><b>${esc(st.last.title)}</b>${r && r.stars ? ' ' + '★'.repeat(r.stars) : ''}${r && r.line ? `<br><small>“${esc(r.line)}”</small>` : ''}${r && r.text ? `<details><summary class="muted">독후감 보기</summary><p style="white-space:pre-wrap">${esc(r.text)}</p></details>` : ''}` : ''}</td></tr>`; };
   const health = `<section class="card" style="grid-column:1/-1"><h2>운동 · 독서 현황</h2><p class="muted">최근 7일 운동(진할수록 많이 함) · 연속 운동 · 읽는 책</p>
     <div style="overflow-x:auto"><table class="board stat"><tbody>${ms.map(([m]) => stat(m)).join('')}</tbody></table></div></section>`;
-  return `<div class="grid">${health}<section class="card"><h2>이번 주 숙제 현황</h2>
-    ${w ? `<div style="overflow-x:auto"><table class="board"><thead><tr><th></th>${ds.map(d => `<th${d === td ? ' class="td"' : ''}>${d.replace('요일', '')}</th>`).join('')}<th>합계</th></tr></thead>
-    <tbody>${ms.map(([m]) => `<tr><th>${chipOf(m)}</th>${ds.map(d => cell(m, d)).join('')}<td><b>${ds.filter(d => famDayDone(w, m, d)).length}</b>/${ds.length}</td></tr>`).join('')}</tbody></table></div>
+  return `<div class="grid">${famChalCard()}${health}<section class="card"><h2>이번 주 숙제 현황</h2>
+    ${w ? `<div style="overflow-x:auto"><table class="board"><thead><tr><th></th>${ds.map(d => `<th${d === td ? ' class="td"' : ''}>${d.replace('요일', '')}</th>`).join('')}<th>합계</th><th>응원</th></tr></thead>
+    <tbody>${ms.map(([m]) => `<tr><th>${chipOf(m)}</th>${ds.map(d => cell(m, d)).join('')}<td><b>${ds.filter(d => famDayDone(w, m, d)).length}</b>/${ds.length}</td><td>${cheerBtn(m, 'hw')}</td></tr>`).join('')}</tbody></table></div>
     ${ds.includes(td) ? `<p class="muted" style="margin-top:10px">${todayLeft.length ? '오늘 아직: ' + todayLeft.map(([m]) => esc(famM(m).name)).join(', ') : '오늘 숙제를 모두 마쳤습니다. 감사합니다!'}</p>` : ''}` : '<p class="muted">아직 숙제가 없습니다.</p>'}
   </section><section class="card"><h2>이번 주 함께 기도</h2><ul>${ms.map(([m]) => `<li class="li"><span class="tx"><span class="t">${chipOf(m)}</span><small>올린 제목 ${Object.values(Fam.prayers).filter(p => p.mid === m && !p.answered).length}개</small></span><b>${prayed(m)}번 기도</b></li>`).join('')}</ul></section></div>`;
+}
+/* 👏 응원: 이번 주(일~토) 가족끼리 운동·독서·숙제에 응원을 보냅니다 */
+const CHEER = { wo: '운동', book: '독서', hw: '숙제' }, CHEERO = { wo: '운동을', book: '독서를', hw: '숙제를' };
+const cheersOf = (m, kind) => { const wk = weekStart(today()); return Object.values(Fam.cheers || {}).filter(c => c.to === m && c.kind === kind && c.week === wk); };
+function cheerBtn(m, kind) {
+  const cs = cheersOf(m, kind), n = cs.length, who = cs.map(c => famM(c.from).name).join(', ');
+  if (m === Fam.me) return n ? `<span class="cheer got" title="${esc(who)}">👏 ${n}</span>` : '';
+  const mine = cs.some(c => c.from === Fam.me);
+  return `<button class="cheer${mine ? ' on' : ''}" data-act="famcheer" data-id="${esc(m)}" data-k="${kind}" aria-pressed="${mine}" aria-label="${esc(famM(m).name)} ${CHEER[kind]} 응원하기" title="${esc(who || '첫 응원을 보내 보세요')}">👏${n ? ' ' + n : ''}</button>`;
+}
+function famCheer(m, kind) {
+  const wk = weekStart(today()), id = wk + '_' + kind + '_' + m + '_' + Fam.me;
+  if (Fam.cheers[id]) { famDel('cheers', id); return; }
+  famPut('cheers', id, { from: Fam.me, to: m, kind, week: wk, date: today(), at: Date.now() });
+  toast(famM(m).name + '님의 ' + CHEERO[kind] + ' 응원했습니다 👏');
+}
+function famCheerNote() {
+  if (!Fam.me) return; const key = 'myportal-cheer-' + Fam.me, seen = +localStorage.getItem(key) || 0;
+  const nw = Object.values(Fam.cheers || {}).filter(c => c.to === Fam.me && c.from !== Fam.me && (c.at || 0) > seen);
+  if (!nw.length) return;
+  try { localStorage.setItem(key, String(Math.max(...nw.map(c => c.at || 0)))); } catch (e) {}
+  if (!seen) return; // 처음 연 날은 지난 응원으로 알림을 띄우지 않음
+  const names = [...new Set(nw.map(c => famM(c.from).name))].join(', ');
+  setTimeout(() => toast(nw.length === 1 ? `👏 ${names}님이 내 ${CHEERO[nw[0].kind]} 응원했어요` : `👏 응원 ${nw.length}개를 받았어요 · ${names}`), 600);
+}
+/* 🏆 가족 주간 도전: 관리자가 이번 주(일~토) 목표를 정하고, 각자 기록으로 자동 계산 */
+const CHAL = [{ k: 'wo', n: '운동한 날', u: '일', max: 7 }, { k: 'read', n: '책 읽은 날', u: '일', max: 7 }, { k: 'hw', n: '숙제 제출', u: '일', max: 6 }, { k: 'pray', n: '가족 기도', u: '번', max: 99 }];
+function chalVal(m, k, wk) {
+  const t = today(), days = Array.from({ length: 7 }, (_, i) => addDays(wk, i)).filter(d => d <= t), st = Fam.stats[m] || {};
+  if (k === 'wo') return days.filter(d => (st.wo || {})[d]).length;
+  if (k === 'read') return days.filter(d => (st.rd || []).includes(d)).length;
+  if (k === 'hw') { const w = Fam.weeks[wk] ? wk : famWeekId(); return w ? famDays(w).filter(d => famDayDone(w, m, d)).length : 0; }
+  if (k === 'pray') return Object.values(Fam.prayers).reduce((n, p) => n + days.filter(d => ((p.pray || {})[d] || {})[m]).length, 0);
+  return 0;
+}
+function famChalCard() {
+  const wk = weekStart(today()), C = (Fam.chal || {})[wk], items = C ? CHAL.filter(c => (C.goal || {})[c.k] > 0) : [];
+  const ms = famMembers().filter(([m, o]) => o.acct !== false || Fam.stats[m]);
+  const form = Fam.admin ? `<details${C ? '' : ' open'} style="margin-top:10px"><summary><b>${C ? '도전 바꾸기' : '이번 주 도전 정하기'}</b></summary>
+    <p class="muted">0이면 그 항목은 빼요. 가족 모두가 목표를 채우면 성공!</p>
+    <div class="woset">${CHAL.map(c => `<label>${c.n} <input type="number" id="ch-${c.k}" min="0" max="${c.max}" value="${C ? (C.goal || {})[c.k] || 0 : c.k === 'wo' ? 3 : c.k === 'hw' ? 5 : 0}" style="max-width:70px"> ${c.u}</label>`).join('')}</div>
+    <input type="text" id="chReward" value="${esc(C ? C.reward || '' : '')}" placeholder="성공하면? (예: 토요일 저녁 치킨 🍗)" aria-label="보상" style="margin-top:8px">
+    <div class="row2" style="margin-top:8px"><button class="btn pri" data-act="famchal">저장</button>${C ? '<button class="btn" data-act="famchaldel">이번 주 도전 없애기</button>' : ''}</div></details>` : '';
+  if (!items.length) return Fam.admin ? `<section class="card" style="grid-column:1/-1"><h2>🏆 이번 주 가족 도전</h2><p class="muted">이번 주(${md(wk)}~) 다 같이 할 목표를 정해 보세요.</p>${form}</section>` : '';
+  const ok = (m, c) => chalVal(m, c.k, wk) >= C.goal[c.k], allOk = m => items.every(c => ok(m, c));
+  const done = ms.filter(([m]) => allOk(m)).length, win = ms.length && done === ms.length;
+  return `<section class="card chal${win ? ' win' : ''}" style="grid-column:1/-1"><div class="hd"><div><h2>🏆 이번 주 가족 도전</h2><span class="muted">${md(wk)} ~ ${md(addDays(wk, 6))} · ${items.map(c => c.n + ' ' + C.goal[c.k] + c.u).join(' · ')}</span></div><b>${done}/${ms.length}명</b></div>
+    ${win ? `<p class="chalwin">🎉 우리 가족 이번 주 도전 성공!${C.reward ? ' ' + esc(C.reward) : ''}</p>` : C.reward ? `<p class="muted">성공하면: <b>${esc(C.reward)}</b></p>` : ''}
+    ${ms.map(([m]) => `<div class="chrow"><div>${chipOf(m)}${allOk(m) ? ' ✅' : ''}</div><div class="chits">${items.map(c => { const v = chalVal(m, c.k, wk), g = C.goal[c.k];
+      return `<div><small class="muted">${c.n}</small><div class="prog" style="margin:4px 0"><i style="width:${Math.min(100, Math.round(v / g * 100))}%;${v >= g ? 'background:var(--ok)' : ''}"></i></div><small>${Math.min(v, g)}/${g}${c.u}${v >= g ? ' ✓' : ''}</small></div>`; }).join('')}</div></div>`).join('')}
+    ${form}</section>`;
 }
 function famAdmin() {
   const link = location.origin + location.pathname + '?fam=' + Fam.id, local = Store.mode === 'local', w = famWeekId(), h = HW();
@@ -1360,6 +1458,11 @@ async function famAction(a, id, k, b) {
     case 'famfull': { const el = document.querySelector('.talk'); if (el && el.requestFullscreen) el.requestFullscreen().catch(() => toast('전체 화면을 열지 못했습니다')); return true; }
     case 'famprint': famOpen.tall = famRv() !== 'never'; render(); setTimeout(() => window.print(), 200); return true;
     case 'famno': if (confirm('요청을 거절할까요?')) famDel('joins', id); return true;
+    case 'famcheer': famCheer(id, k); return true;
+    case 'famchal': { const goal = {}; CHAL.forEach(c => { goal[c.k] = Math.max(0, Math.min(c.max, +val('ch-' + c.k) || 0)); });
+      if (!Object.values(goal).some(v => v > 0)) { toast('목표를 하나 이상 정해 주세요'); return true; }
+      const wk = weekStart(today()); famPut('chal', wk, { week: wk, goal, reward: val('chReward'), by: Fam.me, at: Date.now() }); toast('이번 주 가족 도전을 정했습니다 🏆'); return true; }
+    case 'famchaldel': if (confirm('이번 주 도전을 없앨까요?')) famDel('chal', weekStart(today())); return true;
   }
   return false;
 }
@@ -1470,10 +1573,112 @@ function vWorkout() {
     <div class="woset"><label>아침 스트레칭 <input type="time" id="woSa" value="${P.stAm}"></label><label>자기 전 스트레칭 <input type="time" id="woSp" value="${P.stPm}"></label><label>스쿼트 <input type="number" id="woSq" value="${P.squat}"> 개</label><label>제자리 뛰기 한 번에 <input type="number" id="woJp" value="${P.jump}"> 번 · 하루 목표 <input type="number" id="woJs" value="${P.jumpSets}"> 회</label><label>플랭크 <input type="number" id="woPs" value="${P.plankSec}"> 초 × <input type="number" id="woPn" value="${P.plankSets}"> 번</label>
     <label>수영 요일 <select id="woSd"><option value="">정하지 않음</option><option value="none"${P.swimDay === 'none' ? ' selected' : ''}>수영 안 함</option>${[1, 2, 3, 4, 5, 6, 0].map(i => `<option value="${i}"${String(P.swimDay) === String(i) ? ' selected' : ''}>${WD[i]}요일</option>`).join('')}</select></label></div>
     <button class="btn" data-act="woplan" style="margin-top:8px">저장</button></details></section>`;
-  return `<div class="grid">${daily}<div style="display:grid;gap:20px;align-content:start">${P.swimDay === 'none' ? '' : swim}${week}${set}</div></div>`;
+  return woPills() + `<div class="grid">${daily}<div style="display:grid;gap:20px;align-content:start">${P.swimDay === 'none' ? '' : swim}${week}${set}</div></div>`;
+}
+/* ───────── 운동일지 (실기 기록·훈련·몸 상태·피드백) : 각자 자기 것만, 가족 공유 안 함 ───────── */
+let woView = 'today', tlDate = null, tlEv = null;
+const woPills = () => `<div class="pills" style="margin-bottom:14px"><button data-act="woview" data-k="today" aria-pressed="${woView === 'today'}">오늘 운동</button><button data-act="woview" data-k="log" aria-pressed="${woView === 'log'}">운동일지</button></div>`;
+const TL_DEF = [
+  { id: 'lj', name: '제자리멀리뛰기', unit: 'cm', hi: true }, { id: 'su', name: '윗몸일으키기 (1분)', unit: '회', hi: true },
+  { id: 'mb', name: '메디신볼 던지기', unit: 'm', hi: true }, { id: 's10', name: '10m 왕복달리기', unit: '초', hi: false },
+  { id: 's20', name: '20m 왕복달리기', unit: '회', hi: true }, { id: 'sr', name: '좌전굴', unit: 'cm', hi: true },
+  { id: 'bs', name: '배근력', unit: 'kg', hi: true }, { id: 'r100', name: '100m 달리기', unit: '초', hi: false }];
+const TL_TPL = '■ 준비운동\n\n■ 본 훈련 (종목 · 세트 · 횟수)\n\n■ 보강 운동 (웨이트 등)\n\n■ 마무리 · 스트레칭\n';
+const TL_COND = ['😫', '😕', '😐', '🙂', '😄'];
+const tlEvents = () => (S.settings.tlog || {}).events || TL_DEF;
+const tlNums = s => (String(s || '').match(/\d+(?:\.\d+)?/g) || []).map(Number);
+const tlBest = (e, arr) => arr && arr.length ? (e.hi ? Math.max(...arr) : Math.min(...arr)) : null;
+const tlFmt = n => n == null ? '-' : (Math.round(n * 100) / 100).toString();
+function tlHist(e) { return Object.keys(S.tlog).sort().map(d => [d, tlBest(e, (S.tlog[d].recs || {})[e.id])]).filter(([, v]) => v != null); }
+function tlPB(e, exceptDay) { const vs = tlHist(e).filter(([d]) => d !== exceptDay).map(([, v]) => v); return vs.length ? (e.hi ? Math.max(...vs) : Math.min(...vs)) : null; }
+function tlBadge(e, d) {
+  const b = tlBest(e, ((S.tlog[d] || {}).recs || {})[e.id]), pb = tlPB(e, d);
+  if (b == null) return pb == null ? '<span class="muted">기록 없음</span>' : `<span class="muted">최고 ${tlFmt(pb)}${esc(e.unit)}</span>`;
+  if (pb == null) return `<b style="color:${WOC}">첫 기록 ${tlFmt(b)}${esc(e.unit)}</b>`;
+  if (e.hi ? b > pb : b < pb) return `<b style="color:var(--ok)">🎉 최고 기록 경신! ${tlFmt(b)}${esc(e.unit)}</b> <span class="muted">(전 ${tlFmt(pb)})</span>`;
+  const diff = Math.round((b - pb) * 100) / 100;
+  return `<span class="muted">오늘 최고 ${tlFmt(b)} · 최고 기록 ${tlFmt(pb)}${esc(e.unit)} (${diff > 0 ? '+' : ''}${diff})</span>`;
+}
+function tlSave(patch, quiet) {
+  const d = tlDate, o = { ...(S.tlog[d] || {}), ...patch, updated: Date.now() };
+  if (quiet) { S.tlog = { ...S.tlog, [d]: o }; persist('tlog', d, o); return; }
+  put('tlog', d, o);
+}
+function tlChart(e) {
+  const h = tlHist(e).slice(-20);
+  if (h.length < 2) return '<p class="muted">기록이 2번 이상 쌓이면 변화 그래프가 나옵니다.</p>';
+  const W = 320, H = 140, px = 28, py = 16, vs = h.map(([, v]) => v), mn = Math.min(...vs), mx = Math.max(...vs), rg = mx - mn || 1;
+  const X = i => px + (W - px * 2) * i / (h.length - 1), Y = v => H - py - (H - py * 2) * (v - mn) / rg;
+  const pb = e.hi ? mx : mn, pts = h.map(([, v], i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="${esc(e.name)} 기록 변화">
+    <polyline points="${pts}" fill="none" stroke="${WOC}" stroke-width="2.5" stroke-linejoin="round"/>
+    ${h.map(([d, v], i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${v === pb ? 5 : 3.5}" fill="${v === pb ? 'var(--ok)' : WOC}"><title>${md(d)} · ${tlFmt(v)}${esc(e.unit)}</title></circle>`).join('')}
+    <text x="${X(0)}" y="${H - 2}" font-size="10" fill="currentColor" opacity=".6">${md(h[0][0]).replace(/ .*/, '')}</text>
+    <text x="${X(h.length - 1)}" y="${H - 2}" font-size="10" fill="currentColor" opacity=".6" text-anchor="end">${md(h[h.length - 1][0]).replace(/ .*/, '')}</text>
+    <text x="2" y="${Y(mx) + 4}" font-size="10" fill="currentColor" opacity=".6">${tlFmt(mx)}</text><text x="2" y="${Y(mn) + 4}" font-size="10" fill="currentColor" opacity=".6">${tlFmt(mn)}</text></svg>
+    <p class="muted">${e.hi ? '높을수록' : '낮을수록'} 좋은 종목 · 초록 점이 최고 기록 (${tlFmt(pb)}${esc(e.unit)}) · 최근 ${h.length}번</p>`;
+}
+function vTlog() {
+  if (!tlDate) tlDate = today();
+  const d = tlDate, o = S.tlog[d] || {}, ev = tlEvents(), t = today();
+  if (!tlEv || !ev.find(e => e.id === tlEv)) tlEv = (ev.find(e => tlHist(e).length) || ev[0] || {}).id;
+  const cur = ev.find(e => e.id === tlEv);
+  const nav = `<div class="row2" style="align-items:center"><button class="btn sm" data-act="wotlday" data-k="-1" aria-label="전날">‹</button><input type="date" id="tlD" value="${d}" max="${t}" aria-label="날짜" style="max-width:170px"><button class="btn sm" data-act="wotlday" data-k="1" aria-label="다음 날"${d >= t ? ' disabled' : ''}>›</button>${d !== t ? '<button class="btn sm" data-act="wotlday" data-k="0">오늘</button>' : ''}</div>`;
+  const recs = `<section class="card"><div class="hd"><div><h2>실기 기록</h2><span class="muted">여러 번 했으면 쉼표로 (예: 238, 245, 241) · 가장 좋은 기록으로 계산</span></div></div>
+    ${ev.length ? ev.map(e => `<div class="wo"><div><b>${esc(e.name)}</b><small id="tlb-${esc(e.id)}">${tlBadge(e, d)}</small></div>
+      <div class="row2" style="align-items:center"><input type="text" inputmode="decimal" id="tr-${esc(e.id)}" value="${esc(((o.recs || {})[e.id] || []).join(', '))}" placeholder="기록" aria-label="${esc(e.name)} 기록 (${esc(e.unit)})" style="max-width:150px"><span class="muted">${esc(e.unit)}</span></div></div>`).join('') : '<p class="muted">아래 종목 관리에서 종목을 추가하세요.</p>'}
+    <details style="margin-top:10px"><summary><b>종목 관리</b></summary>
+      <ul style="margin:8px 0">${ev.map(e => `<li class="li"><span class="tx"><span class="t">${esc(e.name)}</span><small>${esc(e.unit)} · ${e.hi ? '높을수록 좋음' : '낮을수록 좋음 (시간)'}</small></span><button class="x" data-act="wotlrm" data-k="${esc(e.id)}" aria-label="${esc(e.name)} 빼기">×</button></li>`).join('')}</ul>
+      <div class="row2" style="flex-wrap:wrap"><input type="text" id="tlN" placeholder="종목 이름 (예: 사이드스텝)" aria-label="종목 이름"><input type="text" id="tlU" placeholder="단위 (cm, 회, 초…)" aria-label="단위" style="max-width:130px">
+        <select id="tlH" aria-label="좋은 기록"><option value="1">높을수록 좋음</option><option value="0">낮을수록 좋음 (시간)</option></select><button class="btn sm pri" data-act="wotladd">추가</button></div>
+      <p class="muted" style="margin-top:6px">종목을 빼도 이미 적은 기록은 지워지지 않습니다. 같은 이름으로 다시 추가하면 그대로 이어집니다.</p></details></section>`;
+  const body = `<section class="card"><h2>몸 상태</h2>
+    <h3>컨디션</h3><div class="pills">${TL_COND.map((c, i) => `<button data-act="wotlset" data-k="cond" data-v="${i + 1}" aria-pressed="${o.cond === i + 1}" aria-label="컨디션 ${i + 1}점" style="font-size:20px">${c}</button>`).join('')}</div>
+    <h3>훈련 강도 <span class="muted" style="font-weight:400">(1 아주 쉬움 · 10 최대)</span></h3><div class="pills">${Array.from({ length: 10 }, (_, i) => `<button data-act="wotlset" data-k="rpe" data-v="${i + 1}" aria-pressed="${o.rpe === i + 1}">${i + 1}</button>`).join('')}</div>
+    <div class="row2" style="margin-top:10px;flex-wrap:wrap"><label class="muted">잠 <input type="number" id="tl-sleep" min="0" max="24" step="0.5" value="${o.sleep ?? ''}" style="max-width:80px" aria-label="수면 시간"> 시간</label></div>
+    <input type="text" id="tl-pain" value="${esc(o.pain || '')}" placeholder="아픈 곳 (예: 왼쪽 발목 약간 시큰)" aria-label="아픈 곳" style="margin-top:8px">
+  </section>`;
+  const train = `<section class="card"><div class="hd"><h2>훈련 내용</h2>${o.train ? '' : '<button class="btn sm" data-act="wotltpl">틀 넣기</button>'}</div>
+    <textarea id="tl-train" rows="7" placeholder="오늘 한 훈련을 적어 보세요 (종목, 세트, 횟수, 무게, 시간)" aria-label="훈련 내용">${esc(o.train || '')}</textarea></section>`;
+  const fb = `<section class="card"><h2>피드백 · 반성</h2>
+    <h3>코치 선생님 피드백</h3><textarea id="tl-coach" rows="3" placeholder="선생님이 해 주신 말" aria-label="코치 피드백">${esc(o.coach || '')}</textarea>
+    <h3>잘된 점</h3><textarea id="tl-good" rows="2" placeholder="오늘 잘된 것" aria-label="잘된 점">${esc(o.good || '')}</textarea>
+    <h3>고칠 점 · 내일 목표</h3><textarea id="tl-fix" rows="2" placeholder="다음에 고칠 것, 내일 목표" aria-label="고칠 점">${esc(o.fix || '')}</textarea>
+    <p class="muted" style="margin-top:6px">적는 대로 자동 저장 · 나만 볼 수 있습니다</p></section>`;
+  const days = Object.keys(S.tlog).filter(x => x !== d).sort().reverse().slice(0, 10);
+  const trend = `<section class="card"><h2>기록 변화</h2>
+    ${ev.length ? `<select id="tlEv" aria-label="종목 고르기" style="margin-bottom:8px">${ev.map(e => `<option value="${esc(e.id)}"${e.id === tlEv ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}</select>${cur ? tlChart(cur) : ''}` : ''}
+    <h3>최고 기록</h3><ul>${ev.map(e => { const pb = tlPB(e); return pb == null ? '' : `<li class="li"><span class="tx">${esc(e.name)}</span><b>${tlFmt(pb)}${esc(e.unit)}</b></li>`; }).join('') || '<li class="empty">아직 기록이 없습니다</li>'}</ul>
+    <h3>지난 일지</h3><ul>${days.map(x => { const y = S.tlog[x]; return `<li class="li"><span class="tm">${md(x).replace(/ .*/, '')}</span><span class="tx"><span class="t">${y.cond ? TL_COND[y.cond - 1] + ' ' : ''}${esc((y.train || y.fix || '').split('\n').find(l => l.trim() && !/^■/.test(l)) || (Object.keys(y.recs || {}).length ? '실기 기록' : '메모'))}</span>${y.pain ? `<small>아픈 곳: ${esc(y.pain)}</small>` : ''}</span><button class="btn sm" data-act="wotlgo" data-k="${x}">보기</button></li>`; }).join('') || '<li class="empty">아직 없습니다</li>'}</ul></section>`;
+  return woPills() + `${nav}<div class="grid" style="margin-top:12px">${recs}<div style="display:grid;gap:20px;align-content:start">${body}${train}${fb}${trend}</div></div>`;
+}
+function tlChange(e) {
+  const t = e.target, id = t.id || '';
+  if (id.startsWith('tr-')) { const eid = id.slice(3), ev = tlEvents().find(x => x.id === eid); if (!ev) return true;
+    const o = S.tlog[tlDate] || {}, recs = { ...(o.recs || {}) }, ns = tlNums(t.value); if (ns.length) recs[eid] = ns; else delete recs[eid];
+    tlSave({ recs }, true); t.value = ns.join(', ');
+    const bd = $('tlb-' + eid); if (bd) bd.innerHTML = tlBadge(ev, tlDate);
+    if (ns.length && tlPB(ev, tlDate) != null && (ev.hi ? tlBest(ev, ns) > tlPB(ev, tlDate) : tlBest(ev, ns) < tlPB(ev, tlDate))) toast('🎉 ' + ev.name + ' 최고 기록 경신!');
+    return true; }
+  if (/^tl-(train|pain|coach|good|fix)$/.test(id)) { tlSave({ [id.slice(3)]: t.value }, true); return true; }
+  if (id === 'tl-sleep') { tlSave({ sleep: t.value === '' ? null : +t.value }, true); return true; }
+  if (id === 'tlD') { if (t.value) { tlDate = t.value > today() ? today() : t.value; render(); } return true; }
+  if (id === 'tlEv') { tlEv = t.value; render(); return true; }
+  return false;
 }
 async function woAction(a, k, b) {
   switch (a) {
+    case 'woview': woView = k; render(); return true;
+    case 'wotlday': tlDate = k === '0' ? today() : addDays(tlDate || today(), +k); if (tlDate > today()) tlDate = today(); render(); return true;
+    case 'wotlgo': tlDate = k; render(); window.scrollTo(0, 0); return true;
+    case 'wotlset': { const v = +b.dataset.v, o = S.tlog[tlDate] || {}; tlSave({ [k]: o[k] === v ? null : v }); return true; }
+    case 'wotltpl': { const t = $('tl-train'); if (t && !t.value.trim()) { t.value = TL_TPL; t.focus(); } return true; }
+    case 'wotladd': { const n = val('tlN'), u = val('tlU'); if (!n) { $('tlN').focus(); return true; }
+      const ev = tlEvents(), same = ((S.settings.tlog || {}).gone || []).concat(TL_DEF).find(e => e.name === n);
+      if (ev.find(e => e.name === n)) { toast('이미 있는 종목입니다'); return true; }
+      put('settings', 'tlog', { ...(S.settings.tlog || {}), events: ev.concat({ id: same ? same.id : 'e' + Date.now().toString(36), name: n, unit: u || (same ? same.unit : ''), hi: val('tlH') !== '0' }) }); toast(n + ' 종목을 추가했습니다'); return true; }
+    case 'wotlrm': { const ev = tlEvents(), e = ev.find(x => x.id === k); if (!e || !confirm(e.name + ' 종목을 목록에서 뺄까요? (적은 기록은 남아 있습니다)')) return true;
+      const T = S.settings.tlog || {}; put('settings', 'tlog', { ...T, events: ev.filter(x => x.id !== k), gone: (T.gone || []).filter(x => x.name !== e.name).concat(e) }); return true; }
     case 'wost': { const on = !woDay(today())[k]; woSet({ [k]: on }); if (on) toast((k === 'stAm' ? '아침' : '자기 전') + ' 스트레칭 완료'); return true; }
     case 'wojump': { const n = Math.max(0, (woDay(today()).jump || 0) + +b.dataset.v); woSet({ jump: n }); if (+b.dataset.v > 0) toast(`제자리 뛰기 오늘 ${n}회 · ${n * woPlan().jump}번`); return true; }
     case 'wosq': { const P = woPlan(), v = b.dataset.v, cur = woDay(today()).squat || 0, n = v === 'all' ? P.squat : v === '0' ? 0 : Math.min(cur + +v, P.squat); woSet({ squat: n }); if (n >= P.squat && cur < P.squat) toast('스쿼트 ' + P.squat + '개 완료!'); return true; }
@@ -1566,18 +1771,27 @@ document.addEventListener('click', async e => {
     case 'dprev': await flushDiary(); sel = addDays(sel, -1); render(); break;
     case 'dnext': await flushDiary(); sel = addDays(sel, 1); render(); break;
     case 'dtoday': await flushDiary(); sel = today(); render(); break;
-    case 'dgo': e.preventDefault(); await flushDiary(); sel = k; render(); break;
+    case 'dgo': e.preventDefault(); await flushDiary(); sel = k; dRead = !!S.diary[k]; render(); window.scrollTo(0, 0); break;
     case 'mood': { const cur = dPend && dPend.date === sel ? dPend.mood : (S.diary[sel] || {}).mood; queueDiary({ mood: cur === +k ? 0 : +k, text: $('dText').value }); document.querySelectorAll('.moods button').forEach(x => x.setAttribute('aria-pressed', x === b && cur !== +k)); break; }
     case 'addbook': { const t = val('bTitle'); if (!t) { $('bTitle').focus(); break; } const nid = uid(); put('books', nid, { title: t, author: val('bAuthor'), pages: +val('bPages') || 0, status: 'reading', created: Date.now(), finished: '' }); bookSel = nid; render(); break; }
-    case 'book': bookSel = id; render(); break;
+    case 'book': bookSel = id; bRead = false; render(); break;
     case 'bstar': bookReviewSave({ stars: (S.books[bookSel].review || {}).stars === +k ? 0 : +k }); break;
     case 'btpl': { const t = $('bReview'); if (t && !t.value.trim()) { t.value = BTPL; t.focus(); } break; }
     case 'brsave': bookReviewSave({}); toast('독후감을 저장했습니다'); break;
     case 'phview': phView(id); break;
     case 'phdel': phRemove(id, k); break;
+    case 'phins': phIns(id, k); break;
+    case 'bread': if (!bRead) bookReviewSave({}, true); bRead = !bRead; render(); break;
+    case 'dread': await flushDiary(); dRead = !dRead; render(); break;
+    case 'ddel': { await flushDiary(); const o = S.diary[sel] || {}, n = (o.photos || []).length;
+      if (!confirm(md(sel) + ' 일기를 지울까요?' + (n ? '\n사진 ' + n + '장도 함께 지워집니다.' : '') + '\n지운 일기는 되돌릴 수 없습니다.')) break;
+      clearTimeout(dTimer); dPend = null; (o.photos || []).forEach(photoDel); delete DEC[sel]; if (S.diary[sel]) del('diary', sel); dRead = false; render(); toast('일기를 지웠습니다'); break; }
     case 'addread': { const to = +val('eTo') || 0, note = val('eNote'); if (!to && !note) { $('eNote').focus(); break; } const bk = S.books[bookSel]; put('reads', uid(), { book: bookSel, date: val('eDate') || today(), to, note, created: Date.now() }); if (bk.pages && to >= bk.pages && bk.status !== 'done') { put('books', bookSel, { ...bk, status: 'done', finished: today() }); toast('완독을 축하합니다'); } break; }
     case 'delread': { const o = S.reads[id]; del('reads', id); toast('삭제했습니다', () => put('reads', id, o)); break; }
-    case 'delbook': { const bid = bookSel, o = S.books[bid], rs = Object.entries(S.reads).filter(([, r]) => r.book === bid); del('books', bid); rs.forEach(([r]) => del('reads', r)); bookSel = null; render(); toast('책을 지웠습니다', () => { put('books', bid, o); rs.forEach(([r, v]) => put('reads', r, v)); }); break; }
+    case 'delbook': { const bid = bookSel, o = S.books[bid], rs = Object.entries(S.reads).filter(([, r]) => r.book === bid), phs = o.photos || [];
+      if (!confirm(`"${o.title}"을(를) 지울까요?\n읽은 기록 ${rs.length}개와 독후감${phs.length ? ', 사진 ' + phs.length + '장' : ''}도 함께 지워집니다.`)) break;
+      del('books', bid); rs.forEach(([r]) => del('reads', r)); phs.forEach(photoDel); bookSel = null; render();
+      if (phs.length) toast('책을 지웠습니다'); else toast('책을 지웠습니다', () => { put('books', bid, o); rs.forEach(([r, v]) => put('reads', r, v)); }); break; }
     case 'fgo': faithTab = k; if (k === 'hw') hwDay = todayHwDay(); location.hash = '#faith'; render(); break;
     case 'ftab': faithTab = k; render(); break;
     case 'hwday': hwDay = k; render(); break;
@@ -1645,6 +1859,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   if (famChange(e)) return;
+  if (route === 'workout' && woView === 'log' && tlChange(e)) return;
   if (e.target.dataset && e.target.dataset.phup) { phUpload(e.target); return; }
   if (['bLine', 'bReview', 'bShare'].includes(e.target.id) && bookSel) { bookReviewSave({}, true); return; }
   if (e.target.id && e.target.id.startsWith('my-')) { const h = HW(), k = e.target.id.slice(3); put('hw', h.date, { ...h, mine: { ...(h.mine || {}), [k]: e.target.value } }); hwToFam(h.date, { [k]: e.target.value }, {}); }
