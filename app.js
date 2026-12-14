@@ -83,7 +83,8 @@ async function onUser(u, cfg) {
   if (!u) { Store.mode = 'login'; $('who').textContent = ''; render(); return; }
   if (!(await isOwner(u, cfg))) {
     const fid = localStorage.getItem(FIDKEY);
-    if (fid) { Store.mode = 'member'; Store.uid = u.uid; Store.email = u.email; Store.name = u.displayName || ''; $('who').textContent = u.email + ' · 가족 숙제방'; applyTheme(); famListen(fid, false); render(); return; }
+    if (fid) { Store.mode = 'member'; Store.uid = u.uid; Store.email = u.email; Store.name = u.displayName || localStorage.getItem('myportal-famname') || ''; $('who').textContent = (u.isAnonymous ? Store.name + ' (이름으로 참여)' : u.email) + ' · 가족 숙제방'; applyTheme(); famListen(fid, false); render(); return; }
+    if (u.isAnonymous) { firebase.auth().signOut(); Store.mode = 'login'; render(); return; }
     Store.mode = 'denied'; Store.email = u.email; render(); firebase.auth().signOut(); return;
   }
   Store.mode = 'cloud'; Store.uid = u.uid; Store.email = u.email;
@@ -97,6 +98,12 @@ async function onUser(u, cfg) {
       if (++first === COLS.length) afterLoad(); else if (first > COLS.length) onData(c);
     }, e => toast('불러오기 실패: ' + e.code));
   });
+}
+async function anonLogin() {
+  const n = val('anonName'); if (!n) { $('anonName').focus(); return; }
+  try { localStorage.setItem('myportal-famname', n); } catch (e) {}
+  try { await firebase.auth().signInAnonymously(); }
+  catch (e) { toast(e.code === 'auth/operation-not-allowed' ? '관리자가 아직 "이름으로 들어가기"를 켜지 않았습니다. 구글로 로그인해 주세요.' : '들어가지 못했습니다: ' + (e.code || e.message)); }
 }
 function login() {
   const p = new firebase.auth.GoogleAuthProvider();
@@ -283,7 +290,13 @@ function segFor(r) {
   if (['diary', 'books', 'faith', 'workout'].includes(r)) return `<nav class="seg" aria-label="기록">${a('diary', '일기', r === 'diary')}${a('workout', '운동', r === 'workout')}${a('books', '독서', r === 'books')}${a('faith', '신앙', r === 'faith')}</nav>`;
   return '';
 }
-const vLogin = () => `<div class="lock card"><h1>나의 포털</h1><p class="sub">${famParam ? '가족 숙제방에 초대받으셨습니다. 구글 계정으로 로그인하세요.' : '본인 구글 계정으로 로그인하세요.'}</p><button class="btn pri" data-act="login">구글로 로그인</button></div>`;
+const famInvited = () => !!(famParam || localStorage.getItem(FIDKEY));
+const vLogin = () => famInvited() ? `<div class="lock card"><h1>우리 가족 숙제방</h1><p class="sub">가족 숙제방에 초대받으셨습니다. 둘 중 편한 방법으로 들어오세요.</p>
+  <h3 style="margin-top:16px">이름만 넣고 들어가기</h3><div class="row2"><input type="text" id="anonName" placeholder="예: 아빠, 하은" aria-label="이름"><button class="btn pri" data-act="anonlogin">들어가기</button></div>
+  <p class="muted" style="margin-top:6px">구글 계정 없이 이 폰에서만 씁니다. 폰을 바꾸거나 인터넷 기록을 지우면 다시 요청해야 합니다.</p>
+  <h3 style="margin-top:16px">구글 계정으로 들어가기</h3><button class="btn" data-act="login">구글로 로그인</button>
+  <p class="muted" style="margin-top:6px">폰·노트북 어디서든 같은 사람으로 이어집니다.</p><p style="margin-top:14px"><a href="guide.html" target="_blank" rel="noopener">사용 안내</a></p></div>`
+  : `<div class="lock card"><h1>나의 포털</h1><p class="sub">본인 구글 계정으로 로그인하세요.</p><button class="btn pri" data-act="login">구글로 로그인</button></div>`;
 
 /* 오늘 */
 const routinesFor = s => Object.entries(S.routines).filter(([, r]) => (r.days || []).includes(parse(s).getDay())).sort((a, b) => (a[1].time || '').localeCompare(b[1].time || ''));
@@ -1026,14 +1039,14 @@ function vFam() {
   if (Fam.state !== 'ready') return member ? famGate() : famSetup();
   const tabs = [['hw', '숙제'], ['show', '함께 보기'], ['talk', '주일 발표'], ['pray', '기도제목'], ['board', '현황']].concat(Fam.admin ? [['admin', '관리' + (Object.keys(Fam.joins).length ? ' ●' : '')]] : []);
   const acts = famMembers().filter(([m]) => famCanAct(m));
-  const head = `<div class="hd" style="margin-bottom:4px"><h2 style="margin:0">${esc(Fam.doc.name)}</h2>${member ? `<button class="btn sm" data-act="logout">로그아웃</button>` : ''}</div>
+  const head = `<div class="hd" style="margin-bottom:4px"><h2 style="margin:0">${esc(Fam.doc.name)}</h2><span><a class="btn sm" href="guide.html" target="_blank" rel="noopener">사용 안내</a>${member ? ` <button class="btn sm" data-act="logout">로그아웃</button>` : ''}</span></div>
     <div class="pills">${tabs.map(([k, n]) => `<button data-act="famtab" data-k="${k}" aria-pressed="${famTab === k}">${n}</button>`).join('')}</div>
     ${acts.length > 1 && /hw|pray/.test(famTab) ? `<div class="pills famact"><span class="muted" style="align-self:center">적는 사람</span>${acts.map(([m, o]) => `<button data-act="famact" data-k="${esc(m)}" aria-pressed="${Fam.act === m}" style="${Fam.act === m ? `background:${o.color};color:#fff` : ''}">${esc(o.name)}</button>`).join('')}</div>` : ''}`;
   return head + ({ hw: famHw, show: famShow, talk: famTalk, pray: famPray, board: famBoard, admin: famAdmin }[famTab] || famHw)();
 }
 function famGate() {
   const fid = Fam.id || localStorage.getItem(FIDKEY);
-  const box = (t, p, extra) => `<div class="lock card"><h2>${t}</h2><p class="muted">${p}</p>${extra || ''}<p style="margin-top:14px"><button class="btn sm" data-act="logout">로그아웃</button></p></div>`;
+  const box = (t, p, extra) => `<div class="lock card"><h2>${t}</h2><p class="muted">${p}</p>${extra || ''}<p style="margin-top:14px"><a href="guide.html" target="_blank" rel="noopener">사용 안내</a> · <button class="btn sm" data-act="logout">로그아웃</button></p></div>`;
   if (!fid) return box('가족 초대 링크가 필요합니다', '가족방 관리자에게 받은 초대 링크로 들어와 주세요.');
   if (Fam.state === 'loading' || Fam.state === 'none') return '<p class="loading">가족방을 여는 중…</p>';
   if (Fam.state === 'gone') return box('가족방이 없습니다', '관리자에게 새 초대 링크를 받아 주세요.');
@@ -1122,7 +1135,7 @@ function famAdmin() {
   const link = location.origin + location.pathname + '?fam=' + Fam.id, local = Store.mode === 'local', w = famWeekId(), h = HW();
   const joins = Object.entries(Fam.joins);
   return `<div class="grid">
-  ${joins.length ? `<section class="card"><h2>들어오기 요청 ${joins.length}</h2><ul>${joins.map(([u, j]) => `<li class="li"><span class="tx"><span class="t"><b>${esc(j.name)}</b></span><small>${esc(j.email || '')}</small></span><button class="btn sm pri" data-act="famok" data-id="${esc(u)}">승인</button><button class="btn sm" data-act="famno" data-id="${esc(u)}">거절</button></li>`).join('')}</ul></section>` : ''}
+  ${joins.length ? `<section class="card"><h2>들어오기 요청 ${joins.length}</h2><ul>${joins.map(([u, j]) => `<li class="li"><span class="tx"><span class="t"><b>${esc(j.name)}</b></span><small>${esc(j.email || '이름으로 참여 · 구글 계정 없음')}</small></span><button class="btn sm pri" data-act="famok" data-id="${esc(u)}">승인</button><button class="btn sm" data-act="famno" data-id="${esc(u)}">거절</button></li>`).join('')}</ul></section>` : ''}
   <section class="card"><h2>이번 주 숙제 보내기</h2>
     <p class="muted">${h ? `내 숙제: ${md(h.date)} 주보 · ${Object.keys(h.days || {}).length}일` : '아직 이번 주 주보가 없습니다.'}<br>${w ? `가족방: ${md(w)} 주보 · ${new Date(Fam.weeks[w].at).toTimeString().slice(0, 5)} 보냄` : '가족방에 보낸 숙제가 없습니다.'}</p>
     <p class="muted">주보를 올리거나 답을 받으면 자동으로 보내집니다. 숙제를 고쳤을 때만 눌러 주세요.</p>
@@ -1133,7 +1146,7 @@ function famAdmin() {
     <h3>계정 없이 추가 (어린 자녀 등)</h3><div class="row2"><input type="text" id="famKid" placeholder="이름" aria-label="이름"><button class="btn sm" data-act="famkid">추가</button></div>
     <p class="muted" style="margin-top:6px">이 기기에서 "적는 사람"을 바꿔 가며 대신 적을 수 있습니다.</p></section>
   <section class="card"><h2>가족 초대</h2>${local ? '<p class="muted">초대 링크는 Firebase를 연결한 뒤에 쓸 수 있습니다(설치안내 참고). 지금은 이 기기에서 가족을 추가해 번갈아 적으세요.</p>' :
-    `<p class="muted">링크를 가족 단톡방이나 밴드로 보내세요. 가족이 구글로 로그인해 요청하면, 여기서 승인합니다. 승인 전에는 아무것도 볼 수 없습니다.</p>
+    `<p class="muted">링크를 가족 단톡방이나 밴드로 보내세요. 가족이 구글 로그인이나 이름만 넣고 요청하면, 여기서 승인합니다. 승인 전에는 아무것도 볼 수 없습니다. 가족에게는 <a href="guide.html" target="_blank" rel="noopener">사용 안내</a> 링크도 함께 보내 주세요.</p>
     <input type="text" readonly value="${esc(link)}" aria-label="초대 링크" style="margin:8px 0"><div class="row2"><button class="btn pri" data-act="famlink">링크 복사</button>${navigator.share ? '<button class="btn" data-act="famshare">공유하기</button>' : ''}</div>`}</section>
   </div>`;
 }
@@ -1177,7 +1190,7 @@ async function famAction(a, id, k, b) {
     case 'famcreate': { const n = val('famNew') || '우리 가족'; famCreate(n); return true; }
     case 'famretry': famListen(Fam.id || localStorage.getItem(FIDKEY), false); return true;
     case 'famjoin': { const n = val('famName'); if (!n) { $('famName').focus(); return true; } const fid = Fam.id || localStorage.getItem(FIDKEY);
-      try { await Store.fs.collection('families').doc(fid).collection('joins').doc(Store.uid).set({ name: n, email: Store.email, at: Date.now() }); Fam.state = 'waiting'; render(); Fam.retry = setTimeout(() => famListen(fid, false), 20000); }
+      try { await Store.fs.collection('families').doc(fid).collection('joins').doc(Store.uid).set({ name: n, email: Store.email || '', at: Date.now() }); Fam.state = 'waiting'; render(); Fam.retry = setTimeout(() => famListen(fid, false), 20000); }
       catch (e) { toast('요청하지 못했습니다: ' + (e.code || e.message)); } return true; }
     case 'famsub': { const w = famWeekId(), m = Fam.act, A = famAns(w, m), on = !A.done[k];
       document.querySelectorAll('textarea[id^="fa-"]').forEach(t => { A.a[t.id.slice(3)] = t.value; });
@@ -1330,7 +1343,8 @@ document.addEventListener('click', async e => {
   if (/^wo/.test(a) && await woAction(a, k, b)) return;
   switch (a) {
     case 'login': login(); break;
-    case 'logout': firebase.auth().signOut(); break;
+    case 'logout': { const u = firebase.auth().currentUser; if (u && u.isAnonymous && !confirm('이름으로 들어온 경우, 로그아웃하면 다시 들어가기 요청을 하고 승인을 받아야 합니다. 로그아웃할까요?')) break; firebase.auth().signOut(); break; }
+    case 'anonlogin': anonLogin(); break;
     case 'routine': { const dm = { ...doneMap(today()) }; if (b.checked) dm[id] = true; else delete dm[id]; put('checks', today(), { done: dm }); break; }
     case 'todo': { const x = S.todos[id]; put('todos', id, { ...x, done: b.checked, doneAt: b.checked ? Date.now() : null }); break; }
     case 'star': { const x = S.todos[id]; put('todos', id, { ...x, star: !x.star }); break; }
