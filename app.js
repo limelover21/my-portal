@@ -742,28 +742,45 @@ function saveDraft() {
   if (localStorage.getItem('myportal-ak')) setTimeout(() => askClaude('all'), 300);
 }
 
-/* 답 붙여넣기 (제미나이·Claude 답 형식) */
+/* 답 붙여넣기 (제미나이·Claude 답 형식) — 번호가 빠지거나 꾸밈이 달라도 읽도록 */
+const BIBLE = '창세기 출애굽기 레위기 민수기 신명기 여호수아 사사기 룻기 사무엘상 사무엘하 열왕기상 열왕기하 역대상 역대하 에스라 느헤미야 에스더 욥기 시편 잠언 전도서 아가 이사야 예레미야애가 예레미야 에스겔 다니엘 호세아 요엘 아모스 오바댜 요나 미가 나훔 하박국 스바냐 학개 스가랴 말라기 마태복음 마가복음 누가복음 요한복음 사도행전 로마서 고린도전서 고린도후서 갈라디아서 에베소서 빌립보서 골로새서 데살로니가전서 데살로니가후서 디모데전서 디모데후서 디도서 빌레몬서 히브리서 야고보서 베드로전서 베드로후서 요한일서 요한이서 요한삼서 유다서 요한계시록'.split(' ');
+const isVerse = b => { const v = b.match(/^([1-3]?\s?[가-힣]+(?:\s?[가-힣]+)?)\s*(\d{1,3})\s*(?::|장\s*)(\d{1,3})절?((?:\s*[-~]\s*\d{1,3}절?)?)\s*(?:\(개역개정\))?\s*[:：\-–]?\s*(.*)$/); return v && (BIBLE.includes(v[1].replace(/\s/g, '')) || /^[“"]/.test(v[5])) ? v : null; };
+const qNorm = s => String(s || '').replace(/[^\p{L}\p{N}]/gu, '');
 function parseAnswers(txt) {
   const out = { days: {}, start: '', memory: '' };
+  txt = String(txt || '').replace(/ /g, ' ');
   const dm = txt.match(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/); if (dm) out.start = `${dm[1]}-${pad(dm[2])}-${pad(dm[3])}`;
-  let cur = null, q = null, mem = false;
-  for (let raw of txt.split(/\r?\n/)) {
-    const l = raw.replace(/\*\*/g, '').replace(/^#{1,6}\s*/, '').trim();
+  const ref = S.hw[out.start ? weekStart(out.start) : curWeekId()] || {};
+  let cur = null, curD = '', q = null, last = 0, mem = false;
+  const refQs = () => (((ref.days || {})[curD] || {}).qs || []).map(x => qNorm(x.q));
+  const like = (a, b) => { if (!a || !b) return false; const k = Math.min(10, a.length, b.length); return k >= 4 && (a.includes(b.slice(0, k)) || b.includes(a.slice(0, k))); };
+  const newQ = (i, text) => { q = { q: text, sum: '', verses: [] }; cur.qs[i] = q; last = i + 1; };
+  for (const raw of txt.split(/\r?\n/)) {
+    let l = raw.replace(/\*\*|__/g, '').replace(/^\s*>\s*/, '').replace(/^\s*#{1,6}\s*/, '').replace(/^(\d{1,2})\\\./, '$1.').trim();
     if (!l) continue;
-    if (/^암송/.test(l)) { mem = true; cur = null; continue; }
-    const d = l.match(/^(주일|[월화수목금토]요일)\s*[\(（]([^)）]+)[\)）]/);
-    if (d) { mem = false; cur = out.days[d[1]] = { range: d[2].trim(), qs: [] }; q = null; continue; }
-    if (mem) { out.memory += (out.memory ? ' ' : '') + l.replace(/^[*\-•]\s*/, ''); continue; }
+    const b = l.replace(/^[*\-•·▶▷►✔✅📌📖🔹🔸]+\s*/u, '').trim();
+    if (/^(이번\s*주\s*)?암송/.test(b) && b.length < 30) { mem = true; cur = null; continue; }
+    const d = b.match(/^(주일|[월화수목금토]요일)\s*(?:[\(（]\s*([^)）]+)[\)）]|[:：\-–—]\s*(.+)|\s+(\S.*))?\s*$/);
+    if (d && b.length < 45 && !/[?？]/.test(b)) { mem = false; curD = d[1]; cur = out.days[curD] = { range: (d[2] || d[3] || d[4] || '').trim(), qs: [] }; q = null; last = 0; continue; }
+    if (mem) { out.memory += (out.memory ? ' ' : '') + b; continue; }
     if (!cur) continue;
-    const qq = raw.match(/^\s*(?:\*\*)?(?:질문\s*)?(\d{1,2})[.)]\s*(.+)/);
-    if (qq && !/^\s*[*\-•]/.test(raw)) { q = { q: qq[2].replace(/\*\*/g, '').trim(), sum: '', verses: [] }; cur.qs[+qq[1] - 1] = q; continue; }
+    const R = refQs();
+    const qq = b.match(/^(?:Q|질문)?\s*(\d{1,2})\s*(?:[.)．:：]|번\s*[.)．:：]?)\s*(.+)/i);
+    if (qq) {
+      const i = +qq[1] - 1, t = qq[2].trim();
+      if (!R.length ? (i === last || i === 0 || /[?？]\s*$/.test(t)) : (like(qNorm(t), R[i]) || (i === last && i < R.length))) { newQ(i, t.replace(/^질문\s*[:：]\s*/, '')); continue; }
+    }
+    if (/^핵심\s*정리/.test(b)) { if (q) q.sum = b.replace(/^핵심\s*정리\s*[:：\-–]?\s*/, ''); continue; }
+    if (R.length) { const i = R.findIndex((r, k) => k >= last && like(qNorm(b), r) && qNorm(b).length <= r.length + 15); if (i >= 0) { newQ(i, b); continue; } }
+    if (!isVerse(b) && !/절\)?[.。]?\s*$/.test(b) && (/[?？]\s*$/.test(b) || /[?？.]?\s*\(\s*\d[\d:,~\-–\s]*\)\s*$/.test(b))) { newQ(last, b); continue; }
     if (!q) continue;
-    const b = l.replace(/^[*\-•]\s*/, '');
-    const s = b.match(/^핵심\s*정리\s*[:：]\s*(.*)/);
+    const s = b.match(/^핵심\s*정리\s*[:：\-–]?\s*(.*)/);
     if (s) { q.sum = s[1]; continue; }
-    const v = b.match(/^([1-3]?\s?[가-힣]+(?:\s?[가-힣]+)?)\s*(\d{1,3}:\d{1,3}(?:\s*[-~]\s*\d{1,3})?)\s*(?:\(개역개정\))?\s*[:：]?\s*[“"](.+)[”"]?\s*$/);
-    if (v) { q.verses.push({ ref: v[1].trim() + ' ' + v[2].replace(/\s/g, ''), text: v[3].replace(/[”"]\s*$/, '') }); continue; }
-    if (q.verses.length && !/^(핵심|성경)/.test(b)) q.verses[q.verses.length - 1].text += ' ' + b; else if (!q.sum) q.sum = b; else q.sum += ' ' + b;
+    const v = isVerse(b);
+    if (v) {
+      q.verses.push({ ref: v[1].trim() + ' ' + v[2] + ':' + v[3] + v[4].replace(/[\s절]/g, '').replace('~', '-'), text: v[5].replace(/^[“"]|[”"]\s*$/g, '').trim() }); continue;
+    }
+    if (q.verses.length && !/^(핵심|성경)/.test(b)) q.verses[q.verses.length - 1].text += ' ' + b.replace(/^[“"]|[”"]\s*$/g, ''); else if (!q.sum) q.sum = b; else q.sum += ' ' + b;
   }
   for (const d of Object.values(out.days)) d.qs = d.qs.filter(Boolean);
   return Object.keys(out.days).length ? out : null;
@@ -1372,7 +1389,7 @@ document.addEventListener('click', async e => {
     case 'hwdone': { const h = HW(), on = !hwDone(h, hwDay); put('hw', h.date, { ...h, done: { ...(h.done || {}), [hwDay]: on } }); if (on) toast('오늘 숙제를 마쳤습니다'); break; }
     case 'hwcopy': copy(hwPrompt(k)); break;
     case 'askc': askClaude(k); break;
-    case 'anssave': { const a = parseAnswers($('ansPaste').value); if (!a) { toast('### 주일 (…) 처럼 요일이 있는 답을 붙여 넣어 주세요'); break; } const r = saveAnswers(a); $('ansPaste').value = ''; faithTab = 'hw'; toast(`답 ${r.n}개를 저장했습니다`); render(); break; }
+    case 'anssave': { const a = parseAnswers($('ansPaste').value); if (!a) { toast('### 주일 (…) 처럼 요일이 있는 답을 붙여 넣어 주세요'); break; } if (!Object.values(a.days).some(d => d.qs.length)) { toast('요일은 찾았지만 질문을 못 찾았습니다. 제미나이 답 아래의 "복사" 버튼으로 복사해 넣어 주세요'); break; } const r = saveAnswers(a); $('ansPaste').value = ''; faithTab = 'hw'; toast(`답 ${r.n}개를 저장했습니다`); render(); break; }
     case 'memcard': { const h = HW(); const n = addCards('bible', [[h.memory, '', '', h.memoryAns || '성경을 펴서 확인']]); toast(n ? '암송 카드에 담았습니다' : '이미 담겨 있습니다'); break; }
     case 'jsave': saveDraft(); break;
     case 'jcancel': juboDraft = null; render(); break;
