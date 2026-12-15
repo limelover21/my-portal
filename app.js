@@ -36,7 +36,7 @@ async function copy(text) {
 }
 
 /* ───────── 저장소 ───────── */
-const COLS = ['routines','checks','todos','diary','books','reads','bible','notes','progress','cards','studylog','settings','jubo','hw','prayer','ptopics','workout','tlog'];
+const COLS = ['routines','checks','todos','diary','books','reads','bible','notes','progress','cards','studylog','settings','jubo','hw','prayer','ptopics','workout','tlog','hanna'];
 const S = {}; COLS.forEach(c => S[c] = {});
 const Store = { mode: 'loading', uid: null, email: '', fs: null, refs: {}, q: {}, member: false, personal: '' };
 const isMem = () => Store.member && Store.mode === 'cloud';
@@ -293,19 +293,21 @@ function render() {
   document.body.classList.toggle('memb', isMem());
   if (Store.mode === 'member') { main.innerHTML = vFam(); return; }
   if (Store.mode === 'denied') { main.innerHTML = '<div class="lock card"><h2>주인만 사용할 수 있습니다</h2><p class="muted">' + esc(Store.email) + ' 계정은 이 포털에 등록되어 있지 않습니다.<br>가족이라면 관리자에게 받은 초대 링크로 들어와 주세요.</p></div>'; return; }
-  if (isMem() && (route === 'study' || route === 'review')) route = 'home';
-  const V = { home: vHome, todo: vTodo, study: vStudy, review: vReview, diary: vDiary, books: vBooks, faith: vFaith, workout: () => woView === 'log' ? vTlog() : vWorkout(), settings: vSettings }[route] || vHome;
+  if (isMem() && (route === 'study' || route === 'review' || route === 'hanna')) route = 'home';
+  const V = { home: vHome, todo: vTodo, study: vStudy, review: vReview, diary: vDiary, books: vBooks, faith: vFaith, workout: () => woView === 'log' ? vTlog() : vWorkout(), settings: vSettings, hanna: vHanna }[route] || vHome;
   main.innerHTML = segFor(route) + V();
+  if (route === 'hanna' && hView === 'print') setTimeout(hFit, 0);
 }
 main.addEventListener('focusout', () => setTimeout(() => { if (pending) render(); }, 0));
-function go() { const h = location.hash.slice(1); route = ['home','todo','study','review','diary','books','faith','workout','settings'].includes(h) ? h : 'home'; flushDiary(); const a = document.activeElement; if (a && main.contains(a)) a.blur(); pending = false; window.scrollTo(0, 0); render(); }
+function go() { const h = location.hash.slice(1); route = ['home','todo','study','review','diary','books','faith','workout','settings','hanna'].includes(h) ? h : 'home'; flushDiary(); const a = document.activeElement; if (a && main.contains(a)) a.blur(); pending = false; window.scrollTo(0, 0); render(); }
 window.addEventListener('hashchange', go);
 
-const TABOF = { review: 'study', diary: 'record', books: 'record', faith: 'record', workout: 'record', settings: 'more' };
+const TABOF = { review: 'study', diary: 'record', books: 'record', faith: 'record', workout: 'record', settings: 'more', hanna: 'more' };
 function segFor(r) {
   const a = (h, n, on) => `<a href="#${h}"${on ? ' aria-current="page"' : ''}>${n}</a>`;
   if (r === 'study' || r === 'review') { const n = dueCards().length; return `<nav class="seg" aria-label="공부">${a('study', '교재 · 수업', r === 'study')}${a('review', '복습' + (n ? `<b>${n}</b>` : ''), r === 'review')}</nav>`; }
   if (['diary', 'books', 'faith', 'workout'].includes(r)) return `<nav class="seg" aria-label="기록">${a('diary', '일기', r === 'diary')}${a('workout', '운동', r === 'workout')}${a('books', '독서', r === 'books')}${a('faith', '신앙', r === 'faith')}</nav>`;
+  if ((r === 'settings' || r === 'hanna') && !isMem()) return `<nav class="seg" aria-label="더보기">${a('settings', '설정', r === 'settings')}${a('hanna', '한나회', r === 'hanna')}</nav>`;
   return '';
 }
 const famInvited = () => !!(famParam || localStorage.getItem(FIDKEY));
@@ -413,6 +415,7 @@ function vHome() {
         <button data-go="faith">📖 말씀 ${bs}일</button>
         ${reading ? `<button data-go="books">📚 ${reading[1].pages ? Math.round(bookPage(reading[0]) / reading[1].pages * 100) + '%' : esc(reading[1].title)}</button>` : ''}
         <button data-go="diary">${S.diary[t] ? '✍️ 일기 씀' : '✍️ 일기 쓰기'}</button>
+        ${!isMem() && hNext() ? (n => `<button data-go="hanna" class="${hPpl(n).includes(hMe()) ? 'hot' : ''}">🍚 ${n.date === t ? '오늘' : hMD(n.date)} 봉사${hPpl(n).includes(hMe()) ? ' · 내 차례' : ''}</button>`)(hNext()) : ''}
       </div>
     </section>
     ${now ? `<section class="now"><div class="lbl">${esc(nowLbl)}</div><div class="what">${esc(now.title)}</div><div class="why">${esc(now.label)}</div><div class="go">${nowBtn}</div></section>`
@@ -1733,6 +1736,309 @@ function applyTheme() { const u = S.settings.ui || {}, r = document.documentElem
   if (u.fs) r.dataset.fs = u.fs; else delete r.dataset.fs; }
 const PALS = [['', '종이', '#F6F3EE', '#3346D3'], ['blossom', '벚꽃', '#FBF0F3', '#D94F7A'], ['mint', '민트', '#EDF6F1', '#1F9A74'], ['sky', '하늘', '#EDF3FA', '#2F6FD6'], ['lavender', '라벤더', '#F3F0FA', '#7B5BD6'], ['sunny', '햇살', '#FBF5E4', '#B87400']];
 
+/* ───────── 한나회: 점심식사 봉사 당번 ───────── */
+let hView = 'duty', hMon = null, hEd = null, hTxt = 'band', hSel = null, hPv = 'q', hPq = null;
+const HK = { ramen: ['간단식', '🍜', '#F29F2E', '#FFF4E2'], meal: ['식사', '🍚', '#5DAE3C', '#EEF8E8'], youth: ['청년회', '🙌', '#3F7FD6', '#E8F0FC'], barnabas: ['바나바회', '🎁', '#D9587F', '#FCE9EF'] };
+const HROLE = { ramen: '간단식', ban: '식사조', dish: '설거지', tidy: '뒷정리' };
+const hu = a => a || [];
+const hP = () => S.hanna.plan || null, hPE = () => S.hanna.people || {};
+const hSlots = () => (hP() && hP().slots) || [];
+const hMD = s => { const d = parse(s); return (d.getMonth() + 1) + '/' + d.getDate(); };
+const hWk = s => { const d = parse(s.date); return d.getDay() === 0 ? Math.floor((d.getDate() - 1) / 7) + 1 + '주' : WD[d.getDay()] + '요일'; };
+const hVacR = () => hu(hPE().vac).map(x => String(x).split('~').map(y => y.trim()));
+const hVac = d => hVacR().some(([a, b]) => d >= a && d <= b);
+const hPpl = s => [s.ramen, ...hu(s.ban), ...hu(s.dish), s.tidy].filter(Boolean);
+const hYear = () => (hP() && hP().year) || (hSlots()[0] ? +hSlots()[0].date.slice(0, 4) : new Date().getFullYear());
+const hGrp = s => s.kind === 'barnabas' || s.kind === 'youth';
+const hNext = () => hSlots().find(s => s.date >= today() && !hGrp(s)) || null;
+const hMe = () => hPE().me || ((S.settings.profile || {}).name || '');
+function hPool(s, role) {
+  const P = hPE(), teach = hu(P.teach), ex = new Set(hu(P.excl));
+  let L;
+  if (role === 'ramen') L = hu(P.ramen);
+  else if (role === 'ban') L = s.kind === 'youth' ? hu(P.youth) : [...hu(P.hanna), ...hu(P.bebe)];
+  else L = (s.kind === 'youth' ? hu(P.youth) : [...hu(P.hanna), ...hu(P.bebe), ...hu(P.youth), ...hu(P.other)]).filter(p => !teach.includes(p));
+  return [...new Set(L)].filter(p => !ex.has(p));
+}
+/* 원칙 점검: 어긋나는 자리를 모두 찾는다 (soft = 참고만) */
+function hCheck(sl) {
+  const P = hPE(), iss = [], mR = {}, mB = {}, mD = {};
+  sl.forEach((s, i) => {
+    if (hGrp(s)) return;
+    const seen = {};
+    hPpl(s).forEach(p => {
+      if (seen[p]) iss.push({ i, p, msg: '같은 날 두 가지를 맡음' }); seen[p] = 1;
+      if (hu(P.excl).includes(p)) iss.push({ i, p, msg: '빼기로 한 분' });
+      const st = (P.start || {})[p]; if (st && s.date < st) iss.push({ i, p, msg: hMD(st) + '부터 들어오기로 함' });
+      if (hVac(s.date) && hu(P.novac).includes(p)) iss.push({ i, p, msg: '방학 중에는 쉬기로 함' });
+    });
+    [['ramen', [s.ramen]], ['ban', s.ban], ['dish', s.dish], ['tidy', [s.tidy]]].forEach(([r, a]) => hu(a).filter(Boolean).forEach(p => {
+      if (!hu(P.excl).includes(p) && !hPool(s, r).includes(p)) iss.push({ i, p, msg: HROLE[r] + ' 명단에 없는 분', soft: true });
+    }));
+    const m = s.date.slice(0, 7);
+    if (s.ramen) (mR[m] = mR[m] || {})[s.ramen] = i;
+    if (s.kind === 'meal') hu(s.ban).forEach(p => { (mB[m] = mB[m] || {})[p] = i; });
+    [...hu(s.dish), s.tidy].filter(Boolean).forEach(p => { mD[m] = mD[m] || {}; (mD[m][p] = mD[m][p] || []).push(i); });
+  });
+  Object.keys(mR).forEach(m => Object.keys(mR[m]).forEach(p => { if (mB[m] && mB[m][p] != null) iss.push({ i: mB[m][p], p, msg: '같은 달에 간단식과 식사조를 모두 맡음' }); }));
+  Object.keys(mD).forEach(m => Object.keys(mD[m]).forEach(p => { const n = mD[m][p].length, y = hu(P.youth).includes(p);
+    if (n > (y ? 2 : 1)) iss.push({ i: mD[m][p][n - 1], p, msg: `이번 달 설거지·뒷정리 ${n}번`, soft: true }); }));
+  return iss;
+}
+function hCount(sl) {
+  const c = {}; const add = (p, r) => { if (!p) return; c[p] = c[p] || { ramen: 0, ban: 0, dish: 0, tidy: 0, all: 0, vac: 0 }; c[p][r]++; c[p].all++; };
+  sl.forEach(s => { add(s.ramen, 'ramen'); hu(s.ban).forEach(p => add(p, 'ban')); hu(s.dish).forEach(p => add(p, 'dish')); add(s.tidy, 'tidy'); if (hVac(s.date)) hPpl(s).forEach(p => c[p] && c[p].vac++); });
+  return c;
+}
+function hSetRole(s, role, ix, who) {
+  const n = JSON.parse(JSON.stringify(s));
+  if (role === 'ramen' || role === 'tidy') n[role] = who; else { n[role] = [...hu(n[role])]; n[role][+ix] = who; }
+  return n;
+}
+function hGetRole(s, role, ix) { return role === 'ramen' || role === 'tidy' ? s[role] : hu(s[role])[+ix]; }
+function hSave(slots, log) {
+  const old = hP(); put('hanna', 'plan', { ...old, slots, updated: Date.now() });
+  if (log) put('hanna', 'chg_' + uid(), { ...log, at: Date.now() });
+  return old;
+}
+
+/* 글: 밴드(분기, 전 성도) / 카톡(월, 한나회) / 이번 주 알림 */
+function hLine(s) {
+  const d = parse(s.date), h = `▪ ${hMD(s.date)}` + (d.getDay() === 0 ? ` (${hWk(s)})` : ` (${WD[d.getDay()]})`), J = a => hu(a).join(', ');
+  if (s.kind === 'youth') return `${h} 🙌 청년회 (식사·설거지·뒷정리)`;
+  if (s.kind === 'barnabas') return `${h} 🎁 바나바회 (${s.note || ''})`;
+  if (s.kind === 'ramen') return `${h} 🍜 간단식(라면): ${s.ramen || ''} / 설거지: ${J(s.dish)} / 뒷정리: ${s.tidy || ''}`;
+  return `${h} 🍚 식사조: ${J(s.ban)} / 설거지: ${J(s.dish)} / 뒷정리: ${s.tidy || ''}`;
+}
+const hInM = m => hSlots().filter(s => +s.date.slice(5, 7) === m);
+function hBandText(q) {
+  const L = [`📢 ${hYear()}년 ${q}분기 점심식사 봉사 편성표`, '', '사랑하는 동래언약교회 성도 여러분,', `${q}분기(${3 * q - 2}~${3 * q}월) 주일 점심식사 봉사 순서를 안내드립니다.`, '', '🍜 1·3주 간단식(라면 포함)  🍚 2·4주 식사  🙌 5주 청년회', ''];
+  for (let m = 3 * q - 2; m <= 3 * q; m++) { L.push(`【${m}월】`); hInM(m).forEach(s => L.push(hLine(s))); L.push(''); }
+  return L.concat(['※ 사정이 생기시면 다른 분과 바꾸신 뒤 한나회에 알려 주세요.', '교회 일정상 변경 가능성 있습니다. 양해 바랍니다^^', '섬겨 주시는 모든 분께 감사드립니다 🙏']).join('\n');
+}
+function hKakaoText(m) {
+  const ss = hInM(m), L = [`📌 [한나회] ${hYear()}년 ${m}월 점심식사 당번 안내`, '', `${m}월 당번입니다. 각자 순서 확인해 주세요 😊`, '', ...ss.map(hLine), '', '👭 이번 달 한나회 담당'];
+  hu(hPE().hanna).forEach(p => {
+    const st = (hPE().start || {})[p]; if (st && st > `${hYear()}-${pad(m)}-31`) return;
+    const mine = []; ss.forEach(s => { const t = hMD(s.date); if (s.ramen === p) mine.push(t + ' 간단식'); if (hu(s.ban).includes(p)) mine.push(t + ' 식사조'); if (hu(s.dish).includes(p)) mine.push(t + ' 설거지'); if (s.tidy === p) mine.push(t + ' 뒷정리'); });
+    L.push(`· ${p}: ${mine.length ? mine.join(', ') : '이번 달 쉼'}`);
+  });
+  return L.concat(['', '※ 못 하시게 되면 미리 바꿔 주시고 단톡방에 꼭 남겨 주세요.', '※ 간단식·식사조는 장보기와 준비를 미리 챙겨 주세요 🙏']).join('\n');
+}
+function hWeekText(s) {
+  if (!s) return '';
+  const d = parse(s.date), J = a => hu(a).join(', ');
+  const L = [`🔔 이번 주일(${hMD(s.date)}) 점심식사 봉사 안내`, ''];
+  if (s.kind === 'ramen') L.push(`🍜 간단식(라면): ${s.ramen}`); else L.push(`${s.kind === 'youth' ? '🙌 청년회 식사조' : '🍚 식사조'}: ${J(s.ban)}`);
+  L.push(`🧽 설거지: ${J(s.dish)}`, `🧹 뒷정리: ${s.tidy || ''}`, '', '수고해 주셔서 감사합니다 🙏 혹시 못 하시게 되면 오늘 중으로 알려 주세요.');
+  return L.join('\n');
+}
+
+/* 포스터 (A4 분기 / 월) */
+function hRow(s) {
+  const [n, ic, c, bg] = HK[s.kind], d = parse(s.date), J = a => hu(a).map(esc).join(' · ');
+  const r = (lb, v, m) => `<div class="r${m ? ' main' : ''}"><span class="lb">${lb}</span><span class="nm">${v}</span></div>`;
+  const body = hGrp(s) ? `<div class="spec">${s.kind === 'youth' ? '청년회가 섬깁니다<small>식사 · 설거지 · 뒷정리</small>' : '바나바회가 섬깁니다<small>' + esc(s.note || '') + '</small>'}</div>`
+    : (s.kind === 'ramen' ? r('간단식', esc(s.ramen), 1) : r(s.kind === 'youth' ? '청년 식사조' : '식사조', J(s.ban), 1)) + r('설거지', J(s.dish)) + r('뒷정리', esc(s.tidy));
+  return `<div class="hrow" style="--c:${c};--bg:${bg}"><div class="dt"><b>${hMD(s.date)}</b><span>${d.getDay() === 0 ? hWk(s) : WD[d.getDay()] + '요일'}</span><i>${ic} ${n}</i></div><div class="rs">${body}</div></div>`;
+}
+const hLegend = sm => [['ramen', '1·3주 간단식' + (sm ? '' : '(라면 포함)')], ['meal', '2·4주 식사'], ['youth', '5주 청년회']].concat(sm ? [] : [['barnabas', '바나바회']]).map(([k, t]) => `<span><i style="background:${HK[k][2]}"></i>${t}</span>`).join('');
+const hMon1 = (m, ttl) => { const ss = hInM(m); return `<div class="mon"><div class="mh">${ttl || m + '월'}<small>${ss.length}번 섬김</small></div>${ss.map(hRow).join('')}</div>`; };
+function hPosterQ(q) {
+  return `<div class="hpo hq"><div class="phd"><i class="cl" style="left:-10mm;top:-8mm;width:46mm;height:24mm"></i><i class="cl" style="left:30mm;top:16mm;width:22mm;height:11mm"></i><i class="cl" style="left:250mm;top:-10mm;width:58mm;height:28mm"></i>
+  <div class="ch">동래언약교회 · 한나회</div><h1>${hYear()}년 ${q}분기 점심식사 <em>봉사</em> 편성표</h1><div class="lg">${hLegend()}</div></div>
+  <div class="cols">${[3 * q - 2, 3 * q - 1, 3 * q].map(m => hMon1(m)).join('')}</div>
+  <div class="ft">섬겨 주시는 모든 손길에 감사드립니다 🙏 · 사정이 생기면 <b>미리 바꾸고 한나회에 알려 주세요</b> · 교회 일정상 변경될 수 있습니다</div></div>`;
+}
+function hPosterM(m) {
+  return `<div class="hpo hm"><div class="phd"><i class="cl" style="left:-10mm;top:-8mm;width:40mm;height:22mm"></i><i class="cl" style="left:110mm;top:-6mm;width:50mm;height:24mm"></i>
+  <div class="ch">동래언약교회 · 한나회</div><h1>${hYear()}년 ${m}월 점심식사 <em>봉사</em></h1><div class="lg">${hLegend(1)}</div></div>
+  ${hMon1(m, m + '월 당번')}<div class="ft">섬겨 주시는 손길에 감사드립니다 🙏 사정이 생기면 미리 바꾸고 한나회에 알려 주세요</div></div>`;
+}
+
+/* 화면 */
+function vHanna() {
+  const tabs = [['duty', '📅 당번'], ['text', '📢 공지글'], ['print', '🖨 인쇄'], ['rule', '👥 명단·원칙'], ['note', '📝 회의·회비']];
+  const head = `<h1>한나회</h1><div class="pills hpills">${tabs.map(([k, n]) => `<button data-act="h_view" data-k="${k}" aria-pressed="${hView === k}">${n}</button>`).join('')}</div>`;
+  if (!hP() && hView !== 'note') return head + hImportCard(true);
+  return head + ({ duty: vHDuty, text: vHText, print: vHPrint, rule: vHRule, note: vHNote }[hView] || vHDuty)();
+}
+function hImportCard(first) {
+  return `<section class="card"><h2>${first ? '편성표 불러오기' : '편성표 바꾸기 · 백업'}</h2>
+  <p class="muted">${first ? '받은 <b>한나회 편성표 파일(.json)</b>을 고르면 1년치 당번과 명단이 들어옵니다. 성도님 이름은 내 계정에만 저장되고 공개 저장소에는 올라가지 않습니다.' : '새 파일을 불러오면 지금 편성표와 명단이 바뀝니다. 바꾸기 전에 내보내기로 백업해 두세요.'}</p>
+  <div class="row2"><label class="btn pri">파일 고르기<input type="file" id="hFile" accept=".json,application/json" hidden></label>${first ? '' : '<button class="btn" data-act="h_export">파일로 내보내기</button>'}</div></section>`;
+}
+function vHDuty() {
+  const sl = hSlots(), iss = hCheck(sl), nx = hNext(), me = hMe();
+  if (hMon == null) hMon = nx ? +nx.date.slice(5, 7) : 1;
+  const myNext = sl.filter(s => s.date >= today() && hPpl(s).includes(me)).slice(0, 3);
+  const roleTx = (s, p) => [s.ramen === p && '간단식', hu(s.ban).includes(p) && '식사조', hu(s.dish).includes(p) && '설거지', s.tidy === p && '뒷정리'].filter(Boolean).join('·');
+  const chip = (s, role, ix, p) => {
+    const bad = iss.filter(x => x.i === sl.indexOf(s) && x.p === p && !x.soft).length, on = hEd === `${s.date}|${role}|${ix}`;
+    return `<button class="hchip${p === me ? ' me' : ''}${bad ? ' bad' : ''}${on ? ' on' : ''}" data-act="h_ed" data-id="${s.date}|${role}|${ix}" title="눌러서 바꾸기">${esc(p || '빈자리')}</button>`;
+  };
+  const row = s => {
+    const [n, ic, c, bg] = HK[s.kind], i = sl.indexOf(s), my = iss.filter(x => x.i === i);
+    let body;
+    if (hGrp(s)) body = `<div class="hr"><b class="hgl">${s.kind === 'youth' ? '청년회가 섬깁니다' : '바나바회가 섬깁니다'}</b> <span class="muted">${s.kind === 'youth' ? '식사 · 설거지 · 뒷정리' : esc(s.note || '')}</span></div>`;
+    else body = (s.kind === 'ramen' ? `<div class="hr"><span class="hl">간단식</span>${chip(s, 'ramen', 0, s.ramen)}</div>` : `<div class="hr"><span class="hl">${s.kind === 'youth' ? '청년 식사조' : '식사조'}</span>${hu(s.ban).map((p, j) => chip(s, 'ban', j, p)).join('')}</div>`)
+      + `<div class="hr"><span class="hl">설거지</span>${hu(s.dish).map((p, j) => chip(s, 'dish', j, p)).join('')}</div><div class="hr"><span class="hl">뒷정리</span>${chip(s, 'tidy', 0, s.tidy)}</div>`;
+    const ed = hEd && hEd.startsWith(s.date + '|') ? hEditor(s, i) : '';
+    return `<div class="hday${s.date < today() ? ' past' : ''}${nx && s.date === nx.date ? ' next' : ''}" style="--c:${c}"><div class="hdt"><b>${hMD(s.date)}</b><span>${hWk(s)}</span><i>${ic} ${n}</i></div><div class="hbody">${body}${my.length ? `<div class="hiss">${my.map(x => `<span class="${x.soft ? 'soft' : ''}">⚠ ${esc(x.p)}: ${esc(x.msg)}</span>`).join('')}</div>` : ''}${ed}</div></div>`;
+  };
+  const hard = iss.filter(x => !x.soft).length;
+  const ms = sl.filter(s => +s.date.slice(5, 7) === hMon);
+  const chg = Object.entries(S.hanna).filter(([k]) => k.startsWith('chg_')).map(([k, v]) => ({ k, ...v })).sort((a, b) => b.at - a.at).slice(0, 8);
+  return `<div class="grid"><section class="card hnext">
+    <div class="hd"><h2>${nx ? (nx.date === today() ? '오늘' : '다음') + ' 당번 · ' + hMD(nx.date) + ' ' + hWk(nx) : '남은 당번 없음'}</h2>${nx ? `<button class="btn sm" data-act="h_copyw">알림 글 복사</button>` : ''}</div>
+    ${nx ? `<div class="hbig">${nx.kind === 'ramen' ? `<div><small>🍜 간단식</small><b>${esc(nx.ramen)}</b></div>` : `<div><small>${nx.kind === 'youth' ? '🙌 청년 식사조' : '🍚 식사조'}</small><b>${hu(nx.ban).map(esc).join(' · ')}</b></div>`}<div><small>🧽 설거지</small><b>${hu(nx.dish).map(esc).join(' · ')}</b></div><div><small>🧹 뒷정리</small><b>${esc(nx.tidy || '')}</b></div></div>` : ''}
+    ${me ? `<p class="muted" style="margin:10px 0 0">내 다음 당번(${esc(me)}): ${myNext.length ? myNext.map(s => `<b>${hMD(s.date)} ${roleTx(s, me)}</b>`).join(' · ') : '없음'}</p>` : ''}
+    <p class="${hard ? 'hwarn' : 'hok'}">${hard ? `⚠ 원칙에 어긋난 자리가 ${hard}곳 있습니다. 빨간 이름을 눌러 바꿔 주세요.` : '✅ 1년치 모두 원칙대로 되어 있습니다.'}</p>
+  </section>
+  <section class="card"><div class="hmon"><button class="btn sm" data-act="h_mon" data-k="-1" ${hMon <= 1 ? 'disabled' : ''}>‹</button><h2>${hYear()}년 ${hMon}월</h2><button class="btn sm" data-act="h_mon" data-k="1" ${hMon >= 12 ? 'disabled' : ''}>›</button></div>
+    <p class="muted hsmall">이름을 누르면 다른 분으로 바꿀 수 있습니다. 원칙에 맞는 분이 위에 나옵니다.</p>
+    ${ms.map(row).join('')}</section>
+  ${chg.length ? `<section class="card"><h2>바꾼 기록</h2><ul class="hlog">${chg.map(c => `<li><span>${hMD(c.date)} ${HROLE[c.role] || ''}</span> <b>${esc(c.from || '빈자리')} → ${esc(c.to)}</b> <small class="muted">${new Date(c.at).toLocaleDateString('ko-KR')}</small><button class="btn sm" data-act="h_logdel" data-k="${c.k}" aria-label="기록 지우기">×</button></li>`).join('')}</ul></section>` : ''}</div>`;
+}
+function hEditor(s, i) {
+  const [, role, ix] = hEd.split('|'), cur = hGetRole(s, role, ix), sl = hSlots(), cnt = hCount(sl);
+  const cands = hPool(s, role).filter(p => p !== cur).map(p => {
+    const t = sl.slice(); t[i] = hSetRole(s, role, ix, p);
+    const pb = hCheck(t).filter(x => x.p === p && (x.i === i || t[x.i].date.slice(0, 7) === s.date.slice(0, 7)));
+    return { p, bad: pb.filter(x => !x.soft), soft: pb.filter(x => x.soft), n: (cnt[p] || {})[role] || 0, all: (cnt[p] || {}).all || 0 };
+  }).sort((a, b) => a.bad.length - b.bad.length || a.soft.length - b.soft.length || a.n - b.n || a.all - b.all);
+  return `<div class="hed"><div class="hd"><b>${hMD(s.date)} ${HROLE[role]} · ${esc(cur || '빈자리')} 대신</b><button class="btn sm" data-act="h_ed" data-id="">닫기</button></div>
+  <div class="hcands">${cands.map(c => `<button class="hcand${c.bad.length ? ' bad' : c.soft.length ? ' soft' : ''}" data-act="h_rep" data-id="${s.date}|${role}|${ix}" data-k="${esc(c.p)}"><b>${esc(c.p)}</b><small>${HROLE[role]} ${c.n}번 · 전체 ${c.all}번${c.bad.length ? ' · ⚠ ' + esc(c.bad[0].msg) : c.soft.length ? ' · ' + esc(c.soft[0].msg) : ''}</small></button>`).join('')}</div>
+  <div class="row2" style="margin-top:8px"><input type="text" id="hOther" placeholder="명단에 없는 분 이름" aria-label="다른 분 이름"><button class="btn sm" data-act="h_rep" data-id="${s.date}|${role}|${ix}" data-k="">넣기</button></div></div>`;
+}
+function vHText() {
+  const nx = hNext(), q0 = nx ? Math.ceil(+nx.date.slice(5, 7) / 3) : 1, m0 = nx ? +nx.date.slice(5, 7) : 1;
+  if (hSel == null || (hTxt === 'band' && hSel > 4)) hSel = hTxt === 'band' ? q0 : m0;
+  const opts = hTxt === 'band' ? [1, 2, 3, 4].map(q => [q, q + '분기']) : hTxt === 'kakao' ? Array.from({ length: 12 }, (_, i) => [i + 1, i + 1 + '월']) : [];
+  const txt = hTxt === 'band' ? hBandText(hSel) : hTxt === 'kakao' ? hKakaoText(hSel) : hWeekText(nx);
+  const who = { band: '밴드 · 분기마다 · 전 성도', kakao: '카톡 · 매달 · 한나회 단톡방', week: '카톡 · 주일 전 · 당번에게' }[hTxt];
+  return `<section class="card"><div class="pills">${[['band', '밴드 (분기)'], ['kakao', '카톡 (월)'], ['week', '이번 주 알림']].map(([k, n]) => `<button data-act="h_txt" data-k="${k}" aria-pressed="${hTxt === k}">${n}</button>`).join('')}</div>
+  ${opts.length ? `<div class="pills">${opts.map(([v, n]) => `<button data-act="h_sel" data-k="${v}" aria-pressed="${hSel === v}">${n}</button>`).join('')}</div>` : ''}
+  <p class="muted hsmall">${who}${hTxt === 'band' ? ' — 인쇄 메뉴의 분기 그림과 같이 올리세요.' : hTxt === 'kakao' ? ' — 인쇄 메뉴의 월 그림을 화면 캡처해 같이 보내면 좋습니다.' : ''} 당번을 바꾸면 이 글도 저절로 바뀝니다.</p>
+  <textarea class="htxt" rows="14" readonly>${esc(txt)}</textarea>
+  <div class="row2"><button class="btn pri" data-act="h_copy">복사하기</button>${navigator.share ? '<button class="btn" data-act="h_share">공유하기</button>' : ''}</div></section>`;
+}
+function vHPrint() {
+  const nx = hNext(); if (hPq == null) hPq = nx ? (hPv === 'q' ? Math.ceil(+nx.date.slice(5, 7) / 3) : +nx.date.slice(5, 7)) : 1;
+  const opts = hPv === 'q' ? [1, 2, 3, 4].map(q => [q, q + '분기']) : Array.from({ length: 12 }, (_, i) => [i + 1, i + 1 + '월']);
+  return `<section class="card noprint"><div class="pills">${[['q', 'A4 분기 (게시판·밴드)'], ['m', '월 그림 (카톡)']].map(([k, n]) => `<button data-act="h_pv" data-k="${k}" aria-pressed="${hPv === k}">${n}</button>`).join('')}</div>
+    <div class="pills">${opts.map(([v, n]) => `<button data-act="h_pq" data-k="${v}" aria-pressed="${hPq === v}">${n}</button>`).join('')}</div>
+    <p class="muted hsmall">${hPv === 'q' ? '<b>인쇄</b>를 누르고 용지 <b>A4 · 가로</b>, <b>배경 그래픽 켜기</b>로 인쇄하세요. PDF로 저장해 밴드에 올려도 됩니다.' : '휴대폰에서 이 그림을 <b>화면 캡처</b>해 카톡에 보내거나, 인쇄를 눌러 PDF로 저장하세요.'} 당번을 바꾸면 그림도 바로 바뀝니다.</p>
+    <button class="btn pri" data-act="h_print">인쇄 · PDF 저장</button></section>
+  <div class="hpwrap" id="hpwrap">${hPv === 'q' ? hPosterQ(hPq) : hPosterM(hPq)}</div>`;
+}
+function hFit() { const w = $('hpwrap'); if (!w) return; const p = w.firstElementChild; if (!p) return; p.style.zoom = ''; const z = Math.min(1, (w.clientWidth - 2) / p.offsetWidth); p.style.zoom = z; }
+window.addEventListener('resize', () => { if (route === 'hanna' && hView === 'print') hFit(); });
+function vHRule() {
+  const P = hPE(), sl = hSlots(), cnt = hCount(sl), iss = hCheck(sl), L = a => esc(hu(a).join(', '));
+  const people = [...new Set([...hu(P.ramen), ...hu(P.hanna), ...hu(P.bebe), ...hu(P.youth), ...hu(P.other)])].filter(p => cnt[p]);
+  const vac = hVacR().map(([a, b]) => a + '~' + b).join('\n'), st = Object.entries(P.start || {}).map(([p, d]) => p + ' ' + d).join('\n');
+  const fld = (id, lb, v, help) => `<label class="hfl"><span>${lb}</span><textarea id="${id}" rows="2">${v}</textarea>${help ? `<small class="muted">${help}</small>` : ''}</label>`;
+  return `<div class="grid"><section class="card"><h2>편성 원칙</h2><ul class="hrules">
+    <li>🍜 <b>1·3주 간단식(라면 포함)</b>: 간단식 순서대로 한 분씩 돌아갑니다.</li>
+    <li>🍚 <b>2·4주 식사조</b>: 한나회·뵈뵈회 자매님 두 분이 짝을 이룹니다. 같은 짝이 겹치지 않게 했습니다.</li>
+    <li>🙌 <b>5주</b>: 청년회가 식사·설거지·뒷정리를 모두 섬깁니다.</li>
+    <li>🎁 <b>어린이주일·성탄절</b>: 바나바회가 섬깁니다.</li>
+    <li>🧽 <b>설거지 2명 · 🧹 뒷정리 1명은 매주</b> 있습니다. 목사님·장로님·제직회·교사는 뺍니다.</li>
+    <li>📅 같은 달에 <b>간단식과 식사조를 모두 맡지 않게</b>, 같은 날 두 가지를 맡지 않게 합니다.</li>
+    <li>🏫 방학(${esc(hVacR().map(([a, b]) => hMD(a) + '~' + hMD(b)).join(', '))}): ${L(P.novac)} 님은 쉬고, ${L(P.vacpref)} 님은 방학 위주로 섬깁니다.</li>
+    <li>⚖️ 1년 맡는 횟수를 고르게 나눴습니다. 바꿀 때도 아래 횟수를 보고 적게 맡은 분께 부탁하세요.</li></ul>
+    <p class="${iss.filter(x => !x.soft).length ? 'hwarn' : 'hok'}">${iss.filter(x => !x.soft).length ? '⚠ 어긋난 자리 ' + iss.filter(x => !x.soft).length + '곳 — 당번 화면에서 빨간 이름을 확인하세요.' : '✅ 지금 편성표는 원칙에 모두 맞습니다.'}</p></section>
+  <section class="card"><h2>사람별 횟수 (${hYear()}년)</h2><div class="htbl"><table><thead><tr><th>이름</th><th>간단식</th><th>식사조</th><th>설거지</th><th>뒷정리</th><th>합계</th><th>방학</th></tr></thead><tbody>
+    ${people.sort((a, b) => cnt[b].all - cnt[a].all).map(p => `<tr${p === hMe() ? ' class="me"' : ''}><td>${esc(p)}</td><td>${cnt[p].ramen || ''}</td><td>${cnt[p].ban || ''}</td><td>${cnt[p].dish || ''}</td><td>${cnt[p].tidy || ''}</td><td><b>${cnt[p].all}</b></td><td>${cnt[p].vac || ''}</td></tr>`).join('')}</tbody></table></div></section>
+  <section class="card"><h2>명단</h2><p class="muted hsmall">쉼표로 나눠 적습니다. 고친 명단은 앞으로 <b>바꾸기 후보와 점검</b>에 쓰입니다(이미 짜인 자리는 그대로).</p>
+    ${fld('hpMe', '나 (내 당번 표시)', esc(P.me || ''))}
+    ${fld('hpRamen', '간단식 순서', L(P.ramen))}
+    ${fld('hpHanna', '한나회', L(P.hanna))}
+    ${fld('hpBebe', '뵈뵈회', L(P.bebe))}
+    ${fld('hpYouth', '청년회', L(P.youth))}
+    ${fld('hpTeach', '교사 (설거지 제외)', L(P.teach))}
+    ${fld('hpOther', '그 밖의 설거지 (남자 성도 등)', L(P.other))}
+    ${fld('hpExcl', '빼는 분 (목사님·장로님·제직회·산모 등)', L(P.excl))}
+    ${fld('hpNovac', '방학 중 쉬는 분', L(P.novac))}
+    ${fld('hpVacp', '방학 위주로 섬기는 분', L(P.vacpref))}
+    ${fld('hpVac', '방학 기간', esc(vac), '한 줄에 하나씩: 2027-07-18~2027-08-22')}
+    ${fld('hpStart', '시작 날짜', esc(st), '한 줄에 하나씩: 박숙경 2027-04-01')}
+    <button class="btn pri" data-act="h_psave">명단 저장</button></section>
+  ${hImportCard(false)}</div>`;
+}
+function vHNote() {
+  const ent = pre => Object.entries(S.hanna).filter(([k]) => k.startsWith(pre)).map(([k, v]) => ({ k, ...v }));
+  const notes = ent('note_').sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at);
+  const dues = ent('due_').sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.at - b.at);
+  let bal = 0; const rows = dues.map(d => { bal += (d.io === 'out' ? -1 : 1) * (+d.amt || 0); return { ...d, bal }; }).reverse();
+  const won = n => (+n || 0).toLocaleString('ko-KR') + '원';
+  return `<div class="grid"><section class="card"><h2>회의록 · 행사 · 메모</h2>
+    <div class="row2"><input type="date" id="hnD" value="${today()}" aria-label="날짜"><select id="hnK" aria-label="종류"><option>회의</option><option>행사</option><option>메모</option></select></div>
+    <input type="text" id="hnT" placeholder="제목 (예: 1월 임원회의)" aria-label="제목" style="margin-top:6px"><textarea id="hnB" rows="4" placeholder="내용 · 결정한 것 · 할 일" aria-label="내용" style="margin-top:6px"></textarea>
+    <button class="btn pri" data-act="h_nadd" style="margin-top:6px">기록하기</button>
+    ${notes.length ? `<ul class="hnotes">${notes.map(n => `<li><div class="hd"><b><span class="tag">${esc(n.kind)}</span> ${esc(n.title)}</b><span class="muted">${esc(n.date)}</span></div>${n.body ? `<p>${esc(n.body).replace(/\n/g, '<br>')}</p>` : ''}<div class="row2"><button class="btn sm" data-act="h_ncopy" data-k="${n.k}">복사</button><button class="btn sm del" data-act="h_ndel" data-k="${n.k}">지우기</button></div></li>`).join('')}</ul>` : '<p class="muted">아직 기록이 없습니다.</p>'}</section>
+  <section class="card"><h2>회비 장부</h2><p class="hbal">잔액 <b>${won(bal)}</b></p>
+    <div class="row2"><input type="date" id="hdD" value="${today()}" aria-label="날짜"><select id="hdIO" aria-label="구분"><option value="in">들어옴</option><option value="out">나감</option></select></div>
+    <div class="row2" style="margin-top:6px"><input type="text" id="hdT" placeholder="내용 (예: 1월 회비 문경실)" aria-label="내용"><input type="number" id="hdA" placeholder="금액" inputmode="numeric" aria-label="금액" style="max-width:130px"></div>
+    <button class="btn pri" data-act="h_dadd" style="margin-top:6px">적기</button>
+    ${rows.length ? `<div class="htbl"><table><thead><tr><th>날짜</th><th>내용</th><th>들어옴</th><th>나감</th><th>잔액</th><th></th></tr></thead><tbody>${rows.map(d => `<tr><td>${esc((d.date || '').slice(5).replace('-', '/'))}</td><td>${esc(d.memo)}</td><td>${d.io === 'out' ? '' : won(d.amt)}</td><td>${d.io === 'out' ? won(d.amt) : ''}</td><td>${won(d.bal)}</td><td><button class="btn sm" data-act="h_ddel" data-k="${d.k}" aria-label="지우기">×</button></td></tr>`).join('')}</tbody></table></div>` : ''}</section></div>`;
+}
+const hList = id => val(id).split(/[,，\n]/).map(x => x.trim()).filter(Boolean);
+async function hAction(a, id, k, b) {
+  switch (a) {
+    case 'h_view': hView = k; hEd = null; render(); if (k === 'print') setTimeout(hFit, 30); return true;
+    case 'h_mon': hMon = Math.max(1, Math.min(12, hMon + +k)); hEd = null; render(); return true;
+    case 'h_ed': hEd = id && hEd !== id ? id : null; render(); return true;
+    case 'h_rep': {
+      const [date, role, ix] = id.split('|'), who = k || val('hOther'); if (!who) { const o = $('hOther'); if (o) o.focus(); return true; }
+      const sl = hSlots().slice(), i = sl.findIndex(s => s.date === date), from = hGetRole(sl[i], role, ix);
+      sl[i] = hSetRole(sl[i], role, ix, who); const old = hP(); hEd = null; hSave(sl, { date, role, from, to: who });
+      toast(`${hMD(date)} ${HROLE[role]}: ${from || '빈자리'} → ${who}`, () => put('hanna', 'plan', old)); return true;
+    }
+    case 'h_logdel': del('hanna', k); return true;
+    case 'h_copyw': copy(hWeekText(hNext())); return true;
+    case 'h_txt': hTxt = k; hSel = null; render(); return true;
+    case 'h_sel': hSel = +k; render(); return true;
+    case 'h_copy': copy(document.querySelector('.htxt').value); return true;
+    case 'h_share': navigator.share({ text: document.querySelector('.htxt').value }).catch(() => {}); return true;
+    case 'h_pv': hPv = k; hPq = null; render(); setTimeout(hFit, 30); return true;
+    case 'h_pq': hPq = +k; render(); setTimeout(hFit, 30); return true;
+    case 'h_print': {
+      const st = document.createElement('style'); st.id = 'hpage'; st.textContent = `@page{size:A4 ${hPv === 'q' ? 'landscape' : 'portrait'};margin:0}`; document.head.appendChild(st);
+      document.body.classList.add('hprint'); const p = document.querySelector('.hpo'); if (p) p.style.zoom = '';
+      setTimeout(() => { window.print(); setTimeout(() => { document.body.classList.remove('hprint'); st.remove(); hFit(); }, 500); }, 100); return true;
+    }
+    case 'h_psave': {
+      const vac = val('hpVac').split('\n').map(x => x.split('~').map(y => y.trim())).filter(x => x.length === 2 && /^\d{4}-\d\d-\d\d$/.test(x[0]) && /^\d{4}-\d\d-\d\d$/.test(x[1])).map(x => x.join('~'));
+      const start = {}; val('hpStart').split('\n').forEach(x => { const m = x.trim().match(/^(.+?)\s+(\d{4}-\d\d-\d\d)$/); if (m) start[m[1].trim()] = m[2]; });
+      put('hanna', 'people', { ...hPE(), me: val('hpMe'), ramen: hList('hpRamen'), hanna: hList('hpHanna'), bebe: hList('hpBebe'), youth: hList('hpYouth'), teach: hList('hpTeach'), other: hList('hpOther'), excl: hList('hpExcl'), novac: hList('hpNovac'), vacpref: hList('hpVacp'), vac, start });
+      toast('명단을 저장했습니다'); return true;
+    }
+    case 'h_export': {
+      const blob = new Blob([JSON.stringify({ kind: 'hanna-roster', plan: hP(), people: hPE() }, null, 1)], { type: 'application/json' });
+      const u = URL.createObjectURL(blob), l = document.createElement('a'); l.href = u; l.download = `한나회_편성표_${hYear()}_${today()}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); return true;
+    }
+    case 'h_nadd': { const t = val('hnT'), bd = val('hnB'); if (!t && !bd) { $('hnT').focus(); return true; } put('hanna', 'note_' + uid(), { date: val('hnD') || today(), kind: val('hnK') || '메모', title: t || '(제목 없음)', body: bd, at: Date.now() }); toast('기록했습니다'); return true; }
+    case 'h_ncopy': { const n = S.hanna[k]; copy(`[${n.kind}] ${n.title} (${n.date})\n${n.body || ''}`); return true; }
+    case 'h_ndel': { const o = S.hanna[k]; if (confirm('이 기록을 지울까요?')) { del('hanna', k); toast('지웠습니다', () => put('hanna', k, o)); } return true; }
+    case 'h_dadd': { const amt = Math.abs(+val('hdA') || 0), t = val('hdT'); if (!amt) { $('hdA').focus(); return true; } put('hanna', 'due_' + uid(), { date: val('hdD') || today(), io: val('hdIO') || 'in', memo: t, amt, at: Date.now() }); toast('적었습니다'); return true; }
+    case 'h_ddel': { const o = S.hanna[k]; del('hanna', k); toast('지웠습니다', () => put('hanna', k, o)); return true; }
+  }
+  return false;
+}
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'hFile' || !e.target.files[0]) return;
+  try {
+    const j = JSON.parse(await e.target.files[0].text());
+    if (j.kind !== 'hanna-roster' || !j.plan || !Array.isArray(j.plan.slots)) throw new Error('형식');
+    if (hP() && !confirm('지금 편성표를 새 파일로 바꿀까요?')) return;
+    put('hanna', 'people', j.people || {}); put('hanna', 'plan', { ...j.plan, updated: Date.now() }); hMon = null; hView = 'duty';
+    toast(`${j.plan.slots.length}번의 당번을 불러왔습니다`);
+  } catch (er) { toast('한나회 편성표 파일이 아닙니다'); }
+  e.target.value = '';
+});
+
 /* ───────── 동작 ───────── */
 const val = id => ($(id) ? $(id).value.trim() : '');
 document.addEventListener('click', async e => {
@@ -1741,6 +2047,7 @@ document.addEventListener('click', async e => {
   const a = b.dataset.act, id = b.dataset.id, k = b.dataset.k;
   if (/^fam/.test(a) && await famAction(a, id, k, b)) return;
   if (/^wo/.test(a) && await woAction(a, k, b)) return;
+  if (/^h_/.test(a) && await hAction(a, id, k, b)) return;
   switch (a) {
     case 'login': login(); break;
     case 'logout': { const u = firebase.auth().currentUser; if (u && u.isAnonymous && !confirm('이름으로 들어온 경우, 로그아웃하면 다시 들어가기 요청을 하고 승인을 받아야 합니다. 로그아웃할까요?')) break; firebase.auth().signOut(); break; }

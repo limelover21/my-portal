@@ -345,3 +345,71 @@ table.stat th{min-width:70px}
 .pal i{display:block;width:44px;height:44px;border-radius:12px;border:1px solid rgba(0,0,0,.08);position:relative}
 .pal i b{position:absolute;right:6px;bottom:6px;width:16px;height:16px;border-radius:50%}
 .pal[aria-pressed=true]{border-color:var(--acc);font-weight:700}
+/* 한나회 */
+.hpills{flex-wrap:wrap}
+.hsmall{font-size:14px;margin:6px 0 10px}
+.hok{color:var(--ok);font-weight:700;margin:10px 0 0}.hwarn{color:var(--bad);font-weight:700;margin:10px 0 0}
+.hbig{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.hbig>div{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid}
+.hbig small{color:var(--ink3);font-weight:700}.hbig b{font-size:20px}
+.hmon{display:flex;align-items:center;justify-content:space-between;gap:8px}.hmon h2{margin:0}
+.hday{display:flex;gap:10px;margin-top:10px;border-radius:12px;background:color-mix(in srgb,var(--c) 7%,var(--panel));border:1px solid var(--line);border-left:6px solid var(--c);padding:10px}
+.hday.past{opacity:.55}.hday.next{outline:2px solid var(--c)}
+.hdt{width:64px;flex:none;display:grid;justify-items:center;align-content:start;padding-top:2px;color:var(--c);text-align:center}
+.hdt b{font-size:22px;line-height:1.1}.hdt span{font-size:13px;color:var(--ink2);font-weight:700}.hdt i{font-style:normal;font-size:12px;background:var(--c);color:#fff;border-radius:999px;padding:0 8px;margin-top:3px;white-space:nowrap}
+.hbody{flex:1;min-width:0}.hgl{color:var(--c);font-size:17px}
+.hr{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:3px 0}
+.hl{width:52px;flex:none;font-size:13px;font-weight:800;color:var(--sig)}
+.hchip{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:4px 12px;font-size:16px;font-weight:700;cursor:pointer}
+.hchip.me{background:var(--accs);color:var(--acc);border-color:var(--acc)}
+.hchip.bad{border-color:var(--bad);color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,var(--panel))}
+.hchip.on{outline:2px solid var(--acc)}
+.hiss{display:grid;gap:2px;margin-top:6px;font-size:13px;color:var(--bad);font-weight:700}.hiss .soft{color:var(--ink3);font-weight:500}
+.hed{margin-top:10px;padding:10px;border-radius:12px;background:var(--panel);border:1px dashed var(--acc)}
+.hed .hd{margin-bottom:8px}
+.hcands{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px}
+.hcand{display:grid;text-align:left;border:1px solid var(--line);background:var(--bg2);border-radius:10px;padding:6px 10px;color:var(--ink);cursor:pointer}
+.hcand b{font-size:16px}.hcand small{font-size:12px;color:var(--ink3)}
+.hcand.bad{opacity:.6}.hcand.bad small{color:var(--bad)}.hcand.soft small{color:var(--sig)}
+.hlog{list-style:none;margin:0;padding:0}.hlog li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--line)}.hlog li button{margin-left:auto}
+.hrules{margin:0;padding-left:4px;list-style:none;display:grid;gap:6px}
+.hfl{display:grid;gap:3px;margin:8px 0}.hfl span{font-weight:800;font-size:14px}
+.htbl{overflow-x:auto}.htbl table{border-collapse:collapse;width:100%;font-size:14px}
+.htbl th,.htbl td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center;white-space:nowrap}.htbl td:first-child,.htbl th:first-child{text-align:left}
+.htbl tr.me td{background:var(--accs);font-weight:700}
+.hnotes{list-style:none;margin:10px 0 0;padding:0}.hnotes li{border-top:1px solid var(--line);padding:10px 0}.hnotes .hd{margin:0}.hnotes p{margin:6px 0}
+.hnotes .tag{font-size:12px;background:var(--accs);color:var(--acc);border-radius:999px;padding:1px 8px;margin-right:4px}
+.hbal{font-size:18px;margin:0 0 8px}.hbal b{font-size:24px;color:var(--acc)}
+.htxt{width:100%;font-size:15px;line-height:1.55;margin-bottom:8px}
+/* 한나회 포스터 (인쇄·캡처용, 항상 밝은 색) */
+.hpwrap{overflow:hidden;margin-top:14px;border-radius:10px}
+.hpo{position:relative;overflow:hidden;color:#222;background:linear-gradient(#FFFDF7,#FFF8EA);font-family:'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact;box-shadow:0 2px 10px rgba(0,0,0,.15)}
+.hpo.hq{width:297mm;height:210mm}.hpo.hm{width:150mm;height:187.5mm}
+.hpo .phd{position:relative;height:38mm;background:linear-gradient(135deg,#5BA8E0 0%,#7EC3EC 55%,#A6D8F2 100%);border-radius:0 0 50% 50%/0 0 14mm 14mm;text-align:center;color:#fff;overflow:hidden}
+.hpo .cl{position:absolute;background:#fff;border-radius:50%;opacity:.35}
+.hpo .ch{font-size:11pt;letter-spacing:6px;padding-top:5mm;font-weight:600}
+.hpo h1{margin:1mm 0 0;font-size:27pt;font-weight:900;color:#fff;letter-spacing:1px;text-shadow:0 2px 4px rgba(20,70,130,.3)}
+.hpo h1 em{font-style:normal;color:#FFF27A}
+.hpo .lg{display:flex;justify-content:center;flex-wrap:wrap;gap:3mm;margin-top:2.2mm}
+.hpo .lg span{background:rgba(255,255,255,.92);color:#333;border-radius:10mm;padding:.6mm 3.5mm;font-size:9.5pt;font-weight:700}
+.hpo .lg span i{display:inline-block;width:2.6mm;height:2.6mm;border-radius:50%;margin-right:1.4mm;vertical-align:middle}
+.hpo .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:5mm;margin:5mm 9mm 0}
+.hpo .mon{background:#fff;border-radius:4mm;box-shadow:0 .6mm 2.2mm rgba(80,60,20,.13);padding:0 0 2.5mm;overflow:hidden;border:.35mm solid #EFE6D2}
+.hpo .mh{background:#3B4A5C;color:#fff;text-align:center;padding:1.6mm 0;font-size:15pt;font-weight:800;letter-spacing:2px}
+.hpo .mh small{font-size:9pt;font-weight:500;opacity:.8;letter-spacing:0;margin-left:2mm}
+.hpo .hrow{display:flex;margin:2.2mm 2.6mm 0;border-radius:2.6mm;background:var(--bg);border-left:2.2mm solid var(--c);min-height:24.5mm}
+.hpo .dt{width:21mm;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--c)}
+.hpo .dt b{font-size:17pt;line-height:1;font-weight:900}.hpo .dt span{font-size:9pt;color:#555;margin-top:.6mm;font-weight:600}
+.hpo .dt i{font-style:normal;font-size:8pt;background:var(--c);color:#fff;border-radius:3mm;padding:.2mm 1.8mm;margin-top:1mm;font-weight:700;white-space:nowrap}
+.hpo .rs{flex:1;padding:1.6mm 2mm 1.6mm 1mm;display:flex;flex-direction:column;justify-content:center;gap:.9mm}
+.hpo .r{display:flex;align-items:baseline;gap:2mm}
+.hpo .r .lb{width:16mm;flex:none;font-size:8.6pt;color:#C2412D;font-weight:800;text-align:right}
+.hpo .r .nm{font-size:12pt;font-weight:700;color:#222}.hpo .r.main .nm{font-size:13.5pt;font-weight:900;color:#111}
+.hpo .spec{font-size:13pt;font-weight:800;color:var(--c);display:flex;flex-direction:column;justify-content:center;height:100%}
+.hpo .spec small{font-size:9.5pt;color:#666;font-weight:600}
+.hpo .ft{position:absolute;left:0;right:0;bottom:4mm;text-align:center;font-size:11pt;color:#4C7A5A;font-weight:600}.hpo .ft b{color:#C2412D}
+.hpo.hm .phd{height:31mm}.hpo.hm .ch{padding-top:3.5mm;font-size:9pt}.hpo.hm h1{font-size:20pt;margin-top:.5mm}.hpo.hm .lg{margin-top:1.6mm;gap:1.6mm}.hpo.hm .lg span{font-size:8pt;padding:.4mm 2.4mm}
+.hpo.hm .mon{margin:3mm 7mm 0}.hpo.hm .mh{font-size:13pt;padding:1.2mm 0}.hpo.hm .hrow{min-height:21.5mm;margin-top:1.8mm}.hpo.hm .rs{gap:.5mm;padding:1.2mm 2mm 1.2mm 1mm}
+.hpo.hm .ft{font-size:8pt;bottom:3mm;padding:0 14mm}
+@media print{body.hprint .top,body.hprint .tabs,body.hprint .seg,body.hprint main>*:not(.hpwrap){display:none!important}
+ body.hprint,body.hprint main{margin:0!important;padding:0!important;background:#fff}body.hprint .hpwrap{margin:0;border-radius:0;overflow:visible}body.hprint .hpo{box-shadow:none;zoom:1!important}}
