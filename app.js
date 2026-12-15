@@ -1063,12 +1063,13 @@ function fHw() {
   return `<div class="pills">${ds.map(d => `<button data-act="hwday" data-k="${d}" aria-pressed="${d === hwDay}">${hwDone(h, d) ? '✓ ' : ''}${d.replace('요일', '')}</button>`).join('')}</div>
   <div class="g2 wide"><section class="card">
     <div class="hd"><div><h2>${hwDay} · ${esc(D.range)}</h2><span class="muted">${D.qs.length}문항 · 내 답을 먼저 적고, 답 확인으로 비교하세요${famMineOk() && Fam.weeks[h.date] ? ' · 가족방 내 답과 자동으로 같이 저장됩니다' : ''}</span></div>
-      <button class="btn${hwDone(h, hwDay) ? ' on' : ''}" data-act="hwdone">${hwDone(h, hwDay) ? '완료 ✓' : '오늘 숙제 완료'}</button></div>
+      <div class="row2">${hasAns ? copyBtn(`${hwDay} · ${D.range}\n\n` + D.qs.map((q, i) => qCopyText(q, i + 1)).join('\n\n'), '하루 전체 복사') : ''}<button class="btn${hwDone(h, hwDay) ? ' on' : ''}" data-act="hwdone">${hwDone(h, hwDay) ? '완료 ✓' : '오늘 숙제 완료'}</button></div></div>
     ${D.qs.map((q, i) => { const k = hwDay + '-' + i, open = hwShow[k]; return `<div class="phr"><div class="m" style="color:var(--ink);font-weight:600">${i + 1}. ${esc(q.q)}</div>
       <textarea id="my-${k}" rows="2" style="margin-top:8px" placeholder="내 답을 먼저 적어 보세요" aria-label="내 답">${esc((h.mine || {})[k] || '')}</textarea>
       ${open ? (q.sum || (q.verses || []).length ? `<div class="point" style="margin-top:10px"><b>핵심 정리</b><br>${esc(q.sum || '')}</div>${(q.verses || []).map(v => `<div class="note"><b>${esc(v.ref)}</b><br>${esc(v.text)}</div>`).join('')}` : '<p class="muted">아직 답이 없습니다. 오른쪽에서 답을 받아 오세요.</p>') : ''}
       <div class="act"><button class="btn sm${open ? '' : ' pri'}" data-act="hwshow" data-k="${k}">${open ? '접기' : '답 확인'}</button>
       ${open && hasAns ? `<button class="btn sm${mk[k] === 'ok' ? ' on' : ''}" data-act="hwmark" data-k="${k}" data-v="ok">알았음</button><button class="btn sm${mk[k] === 'again' ? ' on' : ''}" data-act="hwmark" data-k="${k}" data-v="again">다시 볼 것</button>` : ''}
+      ${open ? qCopyBtns(q, i + 1) : ''}
       ${(q.verses || []).length && open ? `<button class="btn sm" data-act="say" data-t="${esc(q.verses.map(v => v.text).join(' '))}" data-l="ko-KR">구절 듣기</button>` : ''}</div></div>`; }).join('')}
   </section><section class="card"><h2>답 받기</h2>
     <p class="muted">${hasAns ? '이 요일은 답이 들어 있습니다. 다시 받으면 새 답으로 바뀝니다.' : '아직 답이 없습니다.'}</p>
@@ -1258,7 +1259,12 @@ function famWeekSel(w) {
 }
 const noWeek = () => `<section class="card"><h2>아직 이번 주 숙제가 없습니다</h2><p class="muted">${Fam.admin ? '신앙 → 이번 주에서 주보를 올리면 가족에게 자동으로 갑니다. 이미 올렸다면 관리에서 "이번 주 숙제 보내기"를 누르세요.' : '관리자가 주보를 올리면 여기에 숙제가 나옵니다.'}</p></section>`;
 const famSunOpen = w => !!w && today() >= addDays(w, 7);
-const verseHtml = (q, noSum) => (q.sum || (q.verses || []).length) ? `${noSum && q.sum ? '<p class="muted">핵심 정리는 주일에 열립니다.</p>' : ''}${q.sum && !noSum ? `<div class="point"><b>핵심 정리</b><br>${esc(q.sum)}</div>` : ''}${(q.verses || []).map(v => `<div class="note"><b>${esc(v.ref)}</b><br>${esc(v.text)}</div>`).join('')}` : '<p class="muted">아직 정답이 들어오지 않았습니다.</p>';
+/* 📋 핵심·성경구절 복사 (질문 + 핵심 정리 + 구절 본문) */
+const qCopyText = (q, n, noSum) => [n ? `${n}. ${q.q}` : q.q, q.sum && !noSum ? `핵심: ${q.sum}` : '', ...(q.verses || []).map(v => `▸ ${v.ref}\n${v.text}`)].filter(Boolean).join('\n');
+const copyBtn = (t, label) => `<button class="btn sm" data-act="copyt" data-t="${esc(t)}">📋 ${label || '복사'}</button>`;
+const vCopyText = q => (q.verses || []).map(v => `${v.ref}\n${v.text}`).join('\n\n');
+const qCopyBtns = (q, n, noSum) => [q.sum && !noSum ? copyBtn(q.sum, '핵심') : '', (q.verses || []).length ? copyBtn(vCopyText(q), '구절') : '', q.sum && !noSum && (q.verses || []).length ? copyBtn(qCopyText(q, n, noSum), '전체') : ''].join('');
+const verseHtml = (q, noSum) => (q.sum || (q.verses || []).length) ? `${noSum && q.sum ? '<p class="muted">핵심 정리는 주일에 열립니다.</p>' : ''}${q.sum && !noSum ? `<div class="point"><b>핵심 정리</b><br>${esc(q.sum)}</div>` : ''}${(q.verses || []).map(v => `<div class="note"><b>${esc(v.ref)}</b><br>${esc(v.text)}</div>`).join('')}<div class="row2" style="margin-top:6px;flex-wrap:wrap">${qCopyBtns(q, 0, noSum)}</div>` : '<p class="muted">아직 정답이 들어오지 않았습니다.</p>';
 function famHw() {
   const w = famWeekId(); if (!w) return noWeek();
   const W = Fam.weeks[w], ds = famPickDay(w), D = W.days[famDay], m = Fam.act, A = famAns(w, m), sub = !!A.done[famDay];
@@ -1822,6 +1828,7 @@ document.addEventListener('click', async e => {
       if (b.dataset.v === 'again') { const [d, i] = k.split('-'), q = h.days[d].qs[+i]; const n = addCards('bible', [[q.q, (q.verses || []).map(v => v.ref).join(', '), '', q.sum || '']]); if (n) toast('복습 카드에 담았습니다'); } break; }
     case 'hwdone': { const h = HW(), on = !hwDone(h, hwDay); document.querySelectorAll('textarea[id^="my-"]').forEach(t => { h.mine = { ...(h.mine || {}), [t.id.slice(3)]: t.value }; }); put('hw', h.date, { ...h, done: { ...(h.done || {}), [hwDay]: on } }); hwToFam(h.date, filled(h.mine), { [hwDay]: on }); if (on) toast(Fam.weeks[h.date] && famMineOk() ? '오늘 숙제를 마쳤습니다 · 가족방에도 제출했습니다' : '오늘 숙제를 마쳤습니다'); break; }
     case 'hwcopy': copy(hwPrompt(k)); break;
+    case 'copyt': copy(b.dataset.t); break;
     case 'askc': askClaude(k); break;
     case 'anssave': { const a = parseAnswers($('ansPaste').value); if (!a) { toast('### 주일 (…) 처럼 요일이 있는 답을 붙여 넣어 주세요'); break; } if (!Object.values(a.days).some(d => d.qs.length)) { toast('요일은 찾았지만 질문을 못 찾았습니다. 제미나이 답 아래의 "복사" 버튼으로 복사해 넣어 주세요'); break; } const r = saveAnswers(a); $('ansPaste').value = ''; faithTab = 'hw'; toast(`답 ${r.n}개를 저장했습니다`); render(); break; }
     case 'memcard': { const h = HW(); const n = addCards('bible', [[h.memory, '', '', h.memoryAns || '성경을 펴서 확인']]); toast(n ? '암송 카드에 담았습니다' : '이미 담겨 있습니다'); break; }
