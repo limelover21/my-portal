@@ -2155,7 +2155,7 @@ function hAcctHTML(R) {
   const vs = Object.entries(R.vis);
   const n = x => x.toLocaleString('ko-KR');
   return `<div class="hpo hacc"><h1>${hAcTitle(R)} 동래언약교회 한나회 회계보고</h1><div class="sub">기간: ${hDot(R.from)} ~ ${hDot(R.to)}</div>
-  <div class="sum"><div><small>전기 이월금</small><b>${n(R.carry)}원</b></div><div><small>수입</small><b>${n(R.I)}원</b></div><div><small>지출</small><b>${n(R.X)}원</b></div><div class="end"><small>잔액</small><b>${n(R.END)}원</b></div></div>
+  <div class="sum"><div><small>전년도 이월금</small><b>${n(R.carry)}원</b></div><div><small>수입</small><b>${n(R.I)}원</b></div><div><small>지출</small><b>${n(R.X)}원</b></div><div class="end"><small>잔액</small><b>${n(R.END)}원</b></div></div>
   <div class="eq">${n(R.carry)} + ${n(R.I)} − ${n(R.X)} = <b>${n(R.END)}원</b></div>
   <div class="three"><div><h2>수입</h2><table>${tb(R.inc, R.I)}</table></div><div><h2>지출</h2><table>${tb(R.out, R.X)}</table></div>
   <div><h2>회원별 (원)</h2><table><tr><th>이름</th><th class="n">회비</th><th class="n">심방 모금</th></tr>${ms.map(([p, m]) => `<tr><td>${esc(p)}</td><td class="n">${n(m.fee)}</td><td class="n">${n(m.gift)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">이름을 적은 기록이 없습니다</td></tr>'}${ms.length ? `<tr class="tot"><td>합계</td><td class="n">${n(ms.reduce((a, [, m]) => a + m.fee, 0))}</td><td class="n">${n(ms.reduce((a, [, m]) => a + m.gift, 0))}</td></tr>` : ''}</table></div></div>
@@ -2165,7 +2165,7 @@ function hAcctHTML(R) {
   <div class="sign"><p>위와 같이 보고합니다.<br><br>${+R.to.slice(0, 4) + 1}년 &nbsp;&nbsp;&nbsp;월 &nbsp;&nbsp;&nbsp;일</p><div class="s"><p>회장 ${esc(R.C.chair || '')} ________ (인)</p><p>회계 ${esc(R.C.treas || '')} ________ (인)</p></div></div></div>`;
 }
 function hAcctText(R) {
-  const L = [`📊 ${hAcTitle(R)} 한나회 회계보고`, '', `기간: ${hDot(R.from)} ~ ${hDot(R.to)}`, '', `▪ 전기 이월금: ${hWon(R.carry)}`, `▪ 수입: ${hWon(R.I)}`];
+  const L = [`📊 ${hAcTitle(R)} 한나회 회계보고`, '', `기간: ${hDot(R.from)} ~ ${hDot(R.to)}`, '', `▪ 전년도 이월금: ${hWon(R.carry)}`, `▪ 수입: ${hWon(R.I)}`];
   Object.entries(R.inc).filter(([, v]) => v).forEach(([k, v]) => L.push(`   - ${k}: ${hWon(v)}`));
   L.push(`▪ 지출: ${hWon(R.X)}`); Object.entries(R.out).filter(([, v]) => v).forEach(([k, v]) => L.push(`   - ${k}: ${hWon(v)}`));
   const vs = Object.values(R.vis); if (vs.length) { const g = vs.reduce((a, x) => a + x.gift, 0), pd = vs.reduce((a, x) => a + x.paid, 0); L.push(`   (심방비는 회원 모금 ${hWon(g)} + 한나회 지원 ${hWon(pd - g)})`); }
@@ -2190,7 +2190,7 @@ function vHAcct() {
     ${rows.length ? `<div class="htbl"><table><thead><tr><th>날짜</th><th>항목</th><th>내용</th><th>들어옴</th><th>나감</th><th>잔액</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>${rows.map(d => `<tr><td>${esc((d.date || '').slice(2).replace(/-/g, '/'))}</td><td>${esc(hCat(d))}</td><td>${esc([d.memo, d.tgt, d.who].filter(Boolean).join(' · '))}</td><td>${d.io === 'out' ? '' : hWon(d.amt)}</td><td>${d.io === 'out' ? hWon(d.amt) : ''}</td><td>${hWon(d.bal)}</td>${ed ? `<td><button class="btn sm" data-act="h_adel" data-k="${esc(d.k)}" aria-label="지우기">×</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">아직 기록이 없습니다.</p>'}
     <p class="muted hsmall">시작 잔액 ${hWon(C.open)}${C.openDate ? ' (' + esc(C.openDate) + ')' : ''}</p></section>
   ${ed ? `<section class="card"><h2>보고서 설정</h2>
-    <div class="row2"><label class="hfl" style="flex:1"><span>장부 시작 잔액 (처음 한 번만)</span><input type="text" id="hcO" inputmode="numeric" value="${+C.open || ''}" placeholder="0"></label><label class="hfl" style="flex:1"><span>시작 날짜</span><input type="date" id="hcD" value="${esc(C.openDate || '')}"></label></div>
+    <div class="row2"><label class="hfl" style="flex:1"><span>전년도 이월금 (장부 시작 잔액 · 처음 한 번만)</span><input type="text" id="hcO" inputmode="numeric" value="${+C.open || ''}" placeholder="0"></label><label class="hfl" style="flex:1"><span>시작 날짜</span><input type="date" id="hcD" value="${esc(C.openDate || '')}"></label></div>
     <div class="row2"><label class="hfl" style="flex:1"><span>회장</span><input type="text" id="hcC" value="${esc(C.chair || '')}"></label><label class="hfl" style="flex:1"><span>회계</span><input type="text" id="hcT" value="${esc(C.treas || '')}"></label></div>
     <p class="muted hsmall">시작 잔액은 장부를 처음 시작할 때의 돈입니다. 해마다 바꾸지 마세요. 다음 해 이월금은 장부로 자동 계산됩니다.</p>
     <label class="hfl"><span>보고서 아래 메모 (한 줄에 하나)</span><textarea id="hcN" rows="2">${esc(C.note || '')}</textarea></label>
@@ -2267,7 +2267,7 @@ document.addEventListener('change', async e => {
     const have = dueSrc(), add = Object.entries(j.items).filter(([k]) => k !== '_cfg' && !have[k]);
     if (!confirm(`거래 ${add.length}건을 장부에 넣을까요?` + (Object.keys(j.items).length - add.length ? ` (이미 있는 ${Object.keys(j.items).length - add.length}건은 건너뜁니다)` : ''))) { e.target.value = ''; return; }
     add.forEach(([k, v]) => duePut(k, v));
-    if (j.cfg && !have._cfg) duePut('_cfg', j.cfg);
+    if (j.cfg) { const c0 = have._cfg || {}, c = { ...c0 }; Object.entries(j.cfg).forEach(([k, v]) => { if (!c0[k]) c[k] = v; }); if (JSON.stringify(c) !== JSON.stringify(c0)) duePut('_cfg', c); }
     const ds = add.map(([, v]) => v.date).sort(); if (ds.length) { hAF = ds[0]; hAT = ds[ds.length - 1]; }
     toast(`${add.length}건을 넣었습니다`); render();
   } catch (er) { toast('한나회 장부 파일이 아닙니다'); }
