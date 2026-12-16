@@ -69,6 +69,11 @@ service cloud.firestore {
         allow read: if isMember();
         allow write: if isAdmin();
       }
+      // 💰 한나회 회계 장부: 회원은 보기, 관리자와 회계로 지정된 분만 적기
+      match /dues/{d} {
+        allow read: if isMember();
+        allow write: if isAdmin() || (isMember() && request.auth.uid in fam().get('treasurers', []));
+      }
       // 들어오기 요청: 본인이 요청, 관리자가 승인·거절
       match /joins/{u} {
         allow create: if signed() && request.auth.uid == u;

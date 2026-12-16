@@ -125,8 +125,8 @@ function login() {
   const p = new firebase.auth.GoogleAuthProvider();
   firebase.auth().signInWithPopup(p).catch(() => firebase.auth().signInWithRedirect(p));
 }
-function afterLoad() { Store.loaded = true; applyTheme(); famInit(); Crypt.tryRemembered().then(() => { decAll(); decPrayer(); render(); }); }
-function onData(c) { if (c === 'settings') famInit(); if (c === 'diary') decAll(); if (c === 'prayer' || c === 'ptopics') decPrayer(); render(); }
+function afterLoad() { Store.loaded = true; applyTheme(); famInit(); hDuesListen(); Crypt.tryRemembered().then(() => { decAll(); decPrayer(); render(); }); }
+function onData(c) { if (c === 'settings') { famInit(); hDuesListen(); } if (c === 'diary') decAll(); if (c === 'prayer' || c === 'ptopics') decPrayer(); render(); }
 
 /* ───────── 일기 암호화 ───────── */
 const te = new TextEncoder(), td = new TextDecoder();
@@ -291,12 +291,12 @@ function render() {
   if (Store.mode === 'login') { main.innerHTML = vLogin(); return; }
   document.body.classList.toggle('fammode', Store.mode === 'member');
   document.body.classList.toggle('memb', isMem());
-  if (Store.mode === 'member') { const bs = document.querySelector('.brand > span:last-child'), H = famIsH(); if (bs) bs.textContent = H ? '동래언약교회 한나회' : '나의 포털'; document.title = H ? '한나회' : '나의 포털'; main.innerHTML = vFam(); return; }
+  if (Store.mode === 'member') { const bs = document.querySelector('.brand > span:last-child'), H = famIsH(); if (bs) bs.textContent = H ? '동래언약교회 한나회' : '나의 포털'; document.title = H ? '한나회' : '나의 포털'; main.innerHTML = vFam(); if (H && famTab === 'acct') setTimeout(hFit, 0); return; }
   if (Store.mode === 'denied') { main.innerHTML = '<div class="lock card"><h2>주인만 사용할 수 있습니다</h2><p class="muted">' + esc(Store.email) + ' 계정은 이 포털에 등록되어 있지 않습니다.<br>가족이라면 관리자에게 받은 초대 링크로 들어와 주세요.</p></div>'; return; }
   if (isMem() && (route === 'study' || route === 'review' || route === 'hanna')) route = 'home';
   const V = { home: vHome, todo: vTodo, study: vStudy, review: vReview, diary: vDiary, books: vBooks, faith: vFaith, workout: () => woView === 'log' ? vTlog() : vWorkout(), settings: vSettings, hanna: vHanna }[route] || vHome;
   main.innerHTML = segFor(route) + V();
-  if (route === 'hanna' && hView === 'print') setTimeout(hFit, 0);
+  if (route === 'hanna' && (hView === 'print' || hView === 'acct')) setTimeout(hFit, 0);
 }
 main.addEventListener('focusout', () => setTimeout(() => { if (pending) render(); }, 0));
 function go() { const h = location.hash.slice(1); route = ['home','todo','study','review','diary','books','faith','workout','settings','hanna'].includes(h) ? h : 'home'; flushDiary(); const a = document.activeElement; if (a && main.contains(a)) a.blur(); pending = false; window.scrollTo(0, 0); render(); }
@@ -1169,7 +1169,7 @@ function famInit() {
 }
 function famListen(fid, admin) {
   Fam.offs.forEach(f => f()); Fam.offs = []; clearTimeout(Fam.retry);
-  Object.assign(Fam, { id: fid, admin, me: Store.uid, doc: null, weeks: {}, answers: {}, prayers: {}, joins: {}, stats: {}, cheers: {}, chal: {}, state: 'loading' });
+  Object.assign(Fam, { id: fid, admin, me: Store.uid, doc: null, weeks: {}, answers: {}, prayers: {}, joins: {}, stats: {}, cheers: {}, chal: {}, dues: {}, state: 'loading' });
   if (!Fam.act) Fam.act = Store.uid;
   const r = Fam.refs = Store.fs.collection('families').doc(fid);
   Fam.offs.push(r.onSnapshot(s => {
@@ -1181,7 +1181,7 @@ function famListen(fid, admin) {
     if (admin && first && !isH) famBackfill();
     if (admin && first && isH) hPub(true);
     if (!Fam.doc.members[Fam.act]) Fam.act = Fam.me;
-    if (first) { setTimeout(famStats, 1500); ['weeks', 'answers', 'prayers', 'stats', 'cheers', 'chal'].concat(admin ? ['joins'] : []).forEach(c => Fam.offs.push(r.collection(c).onSnapshot(q => { const o = {}; q.forEach(d => { o[d.id] = d.data(); }); Fam[c] = o; if (c === 'answers' || c === 'weeks') famMerge(); if (c === 'cheers') famCheerNote(); render(); }, e => console.warn(c, e.code)))); }
+    if (first) { setTimeout(famStats, 1500); ['weeks', 'answers', 'prayers', 'stats', 'cheers', 'chal'].concat(admin ? ['joins'] : [], isH ? ['dues'] : []).forEach(c => Fam.offs.push(r.collection(c).onSnapshot(q => { const o = {}; q.forEach(d => { o[d.id] = d.data(); }); Fam[c] = o; if (c === 'answers' || c === 'weeks') famMerge(); if (c === 'cheers') famCheerNote(); render(); }, e => console.warn(c, e.code)))); }
     render();
   }, e => { if (admin) { Fam.state = 'error'; toast('가족방을 열지 못했습니다: ' + e.code); render(); } else famWait(fid); }));
 }
@@ -1246,14 +1246,14 @@ function vFam() {
   const wait = member && Store.personal === 'wait' ? '<p class="muted" style="margin:0 0 10px">운동·할 일·일기 같은 나만의 기능은 관리자가 포털을 한 번 열면 자동으로 열립니다.</p>' : '';
   if (Fam.state !== 'ready') return member ? (famKindH() ? hWord(famGate()) : famGate()) : famSetup();
   const H = famIsH(), nReq = famReqs().filter(([, p]) => !p.answered).length;
-  const tabs = H ? (Fam.admin ? [['hw', '숙제'], ['pray', '중보기도'], ['admin', '관리' + (Object.keys(Fam.joins).length || nReq ? ' ●' : '')]] : [['duty', '봉사'], ['hw', '숙제'], ['pray', '중보기도'], ['note', '공지']])
+  const tabs = H ? (Fam.admin ? [['hw', '숙제'], ['pray', '중보기도'], ['admin', '관리' + (Object.keys(Fam.joins).length || nReq ? ' ●' : '')]] : [['duty', '봉사'], ['hw', '숙제'], ['pray', '중보기도'], ['note', '공지'], ['acct', hIsTreas() ? '회계 ✏️' : '회계']])
     : [['hw', '숙제'], ['show', '함께 보기'], ['talk', '주일 발표'], ['pray', '기도제목'], ['board', '현황']].concat(Fam.admin ? [['admin', '관리' + (Object.keys(Fam.joins).length ? ' ●' : '')]] : []);
   if (!tabs.some(([k]) => k === famTab)) famTab = tabs[0][0];
   const acts = famMembers().filter(([m]) => famCanAct(m));
   const head = `<div class="hd" style="margin-bottom:4px"><h2 style="margin:0">${esc(Fam.doc.name)}</h2><span><a class="btn sm" href="guide.html" target="_blank" rel="noopener">사용 안내</a>${member ? ` <button class="btn sm" data-act="logout">로그아웃</button>` : ''}</span></div>
     <div class="pills">${tabs.map(([k, n]) => `<button data-act="famtab" data-k="${k}" aria-pressed="${famTab === k}">${n}</button>`).join('')}</div>
     ${acts.length > 1 && /hw|pray/.test(famTab) ? `<div class="pills famact"><span class="muted" style="align-self:center">적는 사람</span>${acts.map(([m, o]) => `<button data-act="famact" data-k="${esc(m)}" aria-pressed="${Fam.act === m}" style="${Fam.act === m ? `background:${o.color};color:#fff` : ''}">${esc(o.name)}</button>`).join('')}</div>` : ''}`;
-  const out = head + wait + ({ hw: H ? hRoomHw : famHw, show: famShow, talk: famTalk, pray: famPray, board: famBoard, admin: famAdmin, duty: vHDuty, note: vHNote }[famTab] || famHw)();
+  const out = head + wait + ({ hw: H ? hRoomHw : famHw, show: famShow, talk: famTalk, pray: famPray, board: famBoard, admin: famAdmin, duty: vHDuty, note: vHNote, acct: vHAcct }[famTab] || famHw)();
   return H ? hWord(out) : out;
 }
 function famGate() {
@@ -1419,7 +1419,7 @@ function famAdmin() {
     <button class="btn pri" data-act="fampub">이번 주 숙제 보내기</button></section>
   ${famIsH() ? '' : `<section class="card"><h2>AI 정답 공개</h2><p class="muted">내가 Claude·제미나이에게 받은 정답(핵심 정리·구절)을 가족에게 언제 보여 줄지 정합니다. 묻는 대화 내용과 API 키는 가족에게 가지 않습니다.</p>
     <div class="pills">${[['verse', '구절은 바로 · 핵심은 주일'], ['submit', '제출하면 바로'], ['sunday', '주일 발표 때만'], ['never', '보여 주지 않음']].map(([k, n]) => `<button data-act="famreveal" data-k="${k}" aria-pressed="${famRv() === k}">${n}</button>`).join('')}</div></section>`}
-  <section class="card"><h2>가족</h2><ul>${famMembers().map(([m, o]) => `<li class="li"><span class="tx"><span class="t">${chipOf(m)}${m === Fam.doc.admin ? '<small class="muted">관리자</small>' : ''}</span><small>${m === Fam.doc.admin ? '나 (이 포털 주인)' : o.acct ? '자기 계정으로 참여' : '이 기기에서 대신 적기'}</small></span><button class="btn sm" data-act="famren" data-id="${esc(m)}">이름</button>${m !== Fam.doc.admin ? `<button class="x" data-act="famrm" data-id="${esc(m)}" aria-label="내보내기">×</button>` : ''}</li>`).join('')}</ul>
+  <section class="card"><h2>가족</h2><ul>${famMembers().map(([m, o]) => `<li class="li"><span class="tx"><span class="t">${chipOf(m)}${m === Fam.doc.admin ? '<small class="muted">관리자</small>' : ''}</span><small>${m === Fam.doc.admin ? '나 (이 포털 주인)' : o.acct ? '자기 계정으로 참여' : '이 기기에서 대신 적기'}</small></span>${famIsH() && m !== Fam.doc.admin && o.acct ? `<button class="btn sm${hu(Fam.doc.treasurers).includes(m) ? ' on' : ''}" data-act="famtreas" data-id="${esc(m)}">${hu(Fam.doc.treasurers).includes(m) ? '💰 회계 ✓' : '회계 지정'}</button>` : ''}<button class="btn sm" data-act="famren" data-id="${esc(m)}">이름</button>${m !== Fam.doc.admin ? `<button class="x" data-act="famrm" data-id="${esc(m)}" aria-label="내보내기">×</button>` : ''}</li>`).join('')}</ul>
     ${famIsH() ? '' : `<h3>계정 없이 추가 (어린 자녀 등)</h3><div class="row2"><input type="text" id="famKid" placeholder="이름" aria-label="이름"><button class="btn sm" data-act="famkid">추가</button></div>
     <p class="muted" style="margin-top:6px">이 기기에서 "적는 사람"을 바꿔 가며 대신 적을 수 있습니다.</p>`}</section>
   <section class="card"><h2>가족 초대</h2>${local ? '<p class="muted">초대 링크는 Firebase를 연결한 뒤에 쓸 수 있습니다(설치안내 참고). 지금은 이 기기에서 가족을 추가해 번갈아 적으세요.</p>' :
@@ -1483,6 +1483,7 @@ async function famAction(a, id, k, b) {
     case 'famshare': navigator.share({ title: Fam.doc.name, text: famIsH() ? '동래언약교회 한나회방에 초대합니다. 이름만 넣거나 구글로 로그인해 들어오세요.' : Fam.doc.name + ' 숙제방에 초대합니다. 구글로 로그인해 들어오세요.', url: famLink() }).catch(() => {}); return true;
     case 'famhsave': { const w = famWeekId(), L = hLA(w); document.querySelectorAll('textarea[id^="fa-"]').forEach(t => { L.a[t.id.slice(3)] = t.value; }); L.done[k] = !L.done[k]; hLAset(w, L); if (L.done[k]) toast(k + ' 숙제를 했습니다 👍'); render(); return true; }
     case 'famreq': { const t = val('hrqT'), d = val('hrqD'); if (!t) { $('hrqT').focus(); return true; } famPut('prayers', 'rq' + uid(), { kind: 'req', mid: Fam.me, date: d, text: t, since: today(), answered: '', pray: {}, at: Date.now() }); toast('회장님께 바꾸기 요청을 보냈습니다'); return true; }
+    case 'famtreas': { const t = hu(Fam.doc.treasurers), on = !t.includes(id); famSet({ ...Fam.doc, treasurers: on ? t.concat(id) : t.filter(x => x !== id) }); toast(famM(id).name + (on ? ' 님을 회계로 지정했습니다. 회비 장부를 적을 수 있습니다' : ' 님의 회계 권한을 뺐습니다')); return true; }
     case 'famreqok': { const p = Fam.prayers[id]; famPut('prayers', id, { ...p, answered: today() }); toast('처리했습니다'); return true; }
     case 'famreqdel': if (confirm('이 요청을 지울까요?')) famDel('prayers', id); return true;
     case 'famkid': { const n = val('famKid'); if (!n) { $('famKid').focus(); return true; } const ms = famMembers(), mid = 'k' + uid(); famSet({ ...Fam.doc, members: { ...Fam.doc.members, [mid]: { name: n, acct: false, order: ms.length, color: FCOLORS[ms.length % FCOLORS.length] } } }); toast(n + ' 님을 추가했습니다'); return true; }
@@ -1884,11 +1885,11 @@ function hPosterM(m) {
 
 /* 화면 */
 function vHanna() {
-  const tabs = [['duty', '📅 당번'], ['text', '📢 공지글'], ['print', '🖨 인쇄'], ['rule', '👥 명단·원칙'], ['note', '📝 회의·회비'], ['room', '👭 회원방']];
+  const tabs = [['duty', '📅 당번'], ['text', '📢 공지글'], ['print', '🖨 인쇄'], ['rule', '👥 명단·원칙'], ['note', '📝 회의록'], ['acct', '💰 회계'], ['room', '👭 회원방']];
   if (hView === 'room') return `<h1>한나회</h1><div class="pills hpills">${tabs.map(([k, n]) => `<button data-act="h_view" data-k="${k}" aria-pressed="${hView === k}">${n}</button>`).join('')}</div>` + vHRoom();
   const head = `<h1>한나회</h1><div class="pills hpills">${tabs.map(([k, n]) => `<button data-act="h_view" data-k="${k}" aria-pressed="${hView === k}">${n}</button>`).join('')}</div>`;
-  if (!hP() && hView !== 'note') return head + hImportCard(true);
-  return head + ({ duty: vHDuty, text: vHText, print: vHPrint, rule: vHRule, note: vHNote }[hView] || vHDuty)();
+  if (!hP() && hView !== 'note' && hView !== 'acct') return head + hImportCard(true);
+  return head + ({ duty: vHDuty, text: vHText, print: vHPrint, rule: vHRule, note: vHNote, acct: vHAcct }[hView] || vHDuty)();
 }
 function hImportCard(first) {
   return `<section class="card"><h2>${first ? '편성표 불러오기' : '편성표 바꾸기 · 백업'}</h2>
@@ -1962,7 +1963,7 @@ function vHPrint() {
   <div class="hpwrap" id="hpwrap">${hPv === 'q' ? hPosterQ(hPq) : hPosterM(hPq)}</div>`;
 }
 function hFit() { const w = $('hpwrap'); if (!w) return; const p = w.firstElementChild; if (!p) return; p.style.zoom = ''; const z = Math.min(1, (w.clientWidth - 2) / p.offsetWidth); p.style.zoom = z; }
-window.addEventListener('resize', () => { if (route === 'hanna' && hView === 'print') hFit(); });
+window.addEventListener('resize', () => { if ($('hpwrap')) hFit(); });
 function vHRule() {
   const P = hPE(), sl = hSlots(), cnt = hCount(sl), iss = hCheck(sl), L = a => esc(hu(a).join(', '));
   const people = [...new Set([...hu(P.ramen), ...hu(P.hanna), ...hu(P.bebe), ...hu(P.youth), ...hu(P.other)])].filter(p => cnt[p]);
@@ -1999,23 +2000,14 @@ function vHRule() {
   ${hImportCard(false)}</div>`;
 }
 function vHNote() {
-  const ent = pre => Object.entries(S.hanna).filter(([k]) => k.startsWith(pre)).map(([k, v]) => ({ k, ...v }));
-  const notes = ent('note_').sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at);
-  const dues = ent('due_').sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.at - b.at);
-  let bal = 0; const rows = dues.map(d => { bal += (d.io === 'out' ? -1 : 1) * (+d.amt || 0); return { ...d, bal }; }).reverse();
-  const won = n => (+n || 0).toLocaleString('ko-KR') + '원';
-  if (Store.mode === 'member') return `<div class="grid"><section class="card"><h2>회의록 · 행사 · 알림</h2>${notes.length ? `<ul class="hnotes">${notes.map(n => `<li><div class="hd"><b><span class="tag">${esc(n.kind)}</span> ${esc(n.title)}</b><span class="muted">${esc(n.date)}</span></div>${n.body ? `<p>${esc(n.body).replace(/\n/g, '<br>')}</p>` : ''}</li>`).join('')}</ul>` : '<p class="muted">아직 올라온 글이 없습니다.</p>'}</section>
-    <section class="card"><h2>회비 장부</h2><p class="hbal">잔액 <b>${won(bal)}</b></p>${rows.length ? `<div class="htbl"><table><thead><tr><th>날짜</th><th>내용</th><th>들어옴</th><th>나감</th><th>잔액</th></tr></thead><tbody>${rows.map(d => `<tr><td>${esc((d.date || '').slice(5).replace('-', '/'))}</td><td>${esc(d.memo)}</td><td>${d.io === 'out' ? '' : won(d.amt)}</td><td>${d.io === 'out' ? won(d.amt) : ''}</td><td>${won(d.bal)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">아직 기록이 없습니다.</p>'}</section></div>`;
+  const notes = Object.entries(S.hanna).filter(([k]) => k.startsWith('note_')).map(([k, v]) => ({ k, ...v })).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at);
+  if (Store.mode === 'member') return `<div class="grid"><section class="card"><h2>회의록 · 행사 · 알림</h2>${notes.length ? `<ul class="hnotes">${notes.map(n => `<li><div class="hd"><b><span class="tag">${esc(n.kind)}</span> ${esc(n.title)}</b><span class="muted">${esc(n.date)}</span></div>${n.body ? `<p>${esc(n.body).replace(/\n/g, '<br>')}</p>` : ''}</li>`).join('')}</ul>` : '<p class="muted">아직 올라온 글이 없습니다.</p>'}</section></div>`;
   return `<div class="grid"><section class="card"><h2>회의록 · 행사 · 메모</h2>
     <div class="row2"><input type="date" id="hnD" value="${today()}" aria-label="날짜"><select id="hnK" aria-label="종류"><option>회의</option><option>행사</option><option>메모</option></select></div>
     <input type="text" id="hnT" placeholder="제목 (예: 1월 임원회의)" aria-label="제목" style="margin-top:6px"><textarea id="hnB" rows="4" placeholder="내용 · 결정한 것 · 할 일" aria-label="내용" style="margin-top:6px"></textarea>
     <button class="btn pri" data-act="h_nadd" style="margin-top:6px">기록하기</button>
-    ${notes.length ? `<ul class="hnotes">${notes.map(n => `<li><div class="hd"><b><span class="tag">${esc(n.kind)}</span> ${esc(n.title)}</b><span class="muted">${esc(n.date)}</span></div>${n.body ? `<p>${esc(n.body).replace(/\n/g, '<br>')}</p>` : ''}<div class="row2"><button class="btn sm" data-act="h_ncopy" data-k="${n.k}">복사</button><button class="btn sm del" data-act="h_ndel" data-k="${n.k}">지우기</button></div></li>`).join('')}</ul>` : '<p class="muted">아직 기록이 없습니다.</p>'}</section>
-  <section class="card"><h2>회비 장부</h2><p class="hbal">잔액 <b>${won(bal)}</b></p>
-    <div class="row2"><input type="date" id="hdD" value="${today()}" aria-label="날짜"><select id="hdIO" aria-label="구분"><option value="in">들어옴</option><option value="out">나감</option></select></div>
-    <div class="row2" style="margin-top:6px"><input type="text" id="hdT" placeholder="내용 (예: 1월 회비 홍길동)" aria-label="내용"><input type="number" id="hdA" placeholder="금액" inputmode="numeric" aria-label="금액" style="max-width:130px"></div>
-    <button class="btn pri" data-act="h_dadd" style="margin-top:6px">적기</button>
-    ${rows.length ? `<div class="htbl"><table><thead><tr><th>날짜</th><th>내용</th><th>들어옴</th><th>나감</th><th>잔액</th><th></th></tr></thead><tbody>${rows.map(d => `<tr><td>${esc((d.date || '').slice(5).replace('-', '/'))}</td><td>${esc(d.memo)}</td><td>${d.io === 'out' ? '' : won(d.amt)}</td><td>${d.io === 'out' ? won(d.amt) : ''}</td><td>${won(d.bal)}</td><td><button class="btn sm" data-act="h_ddel" data-k="${d.k}" aria-label="지우기">×</button></td></tr>`).join('')}</tbody></table></div>` : ''}</section></div>`;
+    <p class="muted hsmall">회원방이 있으면 회원들도 공지 탭에서 봅니다. 회비는 💰 회계 탭에서 적습니다.</p>
+    ${notes.length ? `<ul class="hnotes">${notes.map(n => `<li><div class="hd"><b><span class="tag">${esc(n.kind)}</span> ${esc(n.title)}</b><span class="muted">${esc(n.date)}</span></div>${n.body ? `<p>${esc(n.body).replace(/\n/g, '<br>')}</p>` : ''}<div class="row2"><button class="btn sm" data-act="h_ncopy" data-k="${n.k}">복사</button><button class="btn sm del" data-act="h_ndel" data-k="${n.k}">지우기</button></div></li>`).join('')}</ul>` : '<p class="muted">아직 기록이 없습니다.</p>'}</section></div>`;
 }
 const hList = id => val(id).split(/[,，\n]/).map(x => x.trim()).filter(Boolean);
 
@@ -2061,7 +2053,7 @@ function hRoomSync() {
   const nm = (famM(Fam.me).name || Store.name || '').replace(/\s/g, ''), names = new Set();
   hu(P.plan && P.plan.slots).forEach(s => hPpl(s).forEach(x => names.add(x)));
   o.people = { me: [...names].sort((a, b) => b.length - a.length).find(n => nm.includes(n)) || nm };
-  hu(P.notes).forEach((n, i) => { o['note_' + i] = n; }); hu(P.dues).forEach((n, i) => { o['due_' + i] = n; }); hu(P.chg).forEach((n, i) => { o['chg_' + i] = n; });
+  hu(P.notes).forEach((n, i) => { o['note_' + i] = n; }); hu(P.chg).forEach((n, i) => { o['chg_' + i] = n; });
   S.hanna = o;
 }
 /* 주인: 당번표·회의록·회비를 회원방에 올립니다 (명단·원칙 같은 내부 자료는 올리지 않음) */
@@ -2070,7 +2062,7 @@ function hPub(now) {
   const hid = (S.settings.hroom || {}).id; if (!hid || Store.mode !== 'cloud' || Store.member) return;
   clearTimeout(hPubT); hPubT = setTimeout(() => {
     const ent = pre => Object.entries(S.hanna).filter(([k]) => k.startsWith(pre)).map(([, v]) => v);
-    const pub = clean({ plan: S.hanna.plan || null, notes: ent('note_'), dues: ent('due_'), chg: ent('chg_').sort((a, b) => b.at - a.at).slice(0, 30), at: Date.now() });
+    const pub = clean({ plan: S.hanna.plan || null, notes: ent('note_'), chg: ent('chg_').sort((a, b) => b.at - a.at).slice(0, 30), at: Date.now() });
     Store.fs.collection('families').doc(hid).update({ pub }).catch(e => console.warn('hpub', e.code));
   }, now ? 0 : 1500);
 }
@@ -2096,6 +2088,119 @@ function hRoomCreate() {
   const doc = { name: '한나회', kind: 'hanna', admin: me, uids: [me], members: { [me]: { name: myName, acct: true, order: 0, color: FCOLORS[0] } }, reveal: 'verse', created: Date.now() };
   Store.fs.collection('families').doc(id).set(doc).then(() => { put('settings', 'hroom', { id }); famListen(id, true); famTab = 'admin'; hPub(true); famPublish(true); toast('회원방을 만들었습니다. 관리에서 초대 링크를 보내세요'); })
     .catch(e => toast('회원방을 만들지 못했습니다: ' + (e.code || e.message)));
+}
+
+/* ───────── 💰 한나회 회계 (장부 · 회계보고) ─────────
+   회원방이 있으면 장부는 회원방(families/{hid}/dues)에 둡니다: 회원은 보기, 회장과 회계로 지정된 분만 적기.
+   회원방이 없으면 내 계정(S.hanna due_*)에 둡니다. */
+const HCAT = { in: ['회비', '심방 모금', '통장 이자', '기타 수입'], out: ['모임 간식비', '심방비', '장학지원금', '경조사비', '기타 지출'] };
+const hRoomId = () => (S.settings.hroom || {}).id;
+const hIsTreas = () => Store.member && Fam.doc && hu(Fam.doc.treasurers).includes(Fam.me);
+const hCanAcct = () => Store.member ? hIsTreas() : (Store.mode === 'cloud' || Store.mode === 'local');
+let HD = {}, HDid = null, HDoff = null, HDerr = false, hAF = null, hAT = null;
+function hDuesListen() {
+  const id = hRoomId(); if (Store.mode !== 'cloud' || Store.member || !id || HDid === id) return;
+  HDid = id; HDerr = false; if (HDoff) HDoff();
+  HDoff = Store.fs.collection('families').doc(id).collection('dues').onSnapshot(q => { const o = {}; q.forEach(d => { o[d.id] = d.data(); }); HD = o; HDerr = false; hDuesMigrate(); render(); },
+    e => { console.warn('dues', e.code); HDerr = true; render(); });
+}
+/* 예전에 내 계정에 적어 둔 장부는 회원방으로 한 번 옮깁니다 */
+function hDuesMigrate() {
+  if (HDerr || !HDid) return;
+  Object.entries(S.hanna).filter(([k]) => k.startsWith('due_') || k === 'duecfg').forEach(([k, v]) => {
+    const kk = k === 'duecfg' ? '_cfg' : k;
+    if (HD[kk]) { del('hanna', k); return; }
+    Store.fs.collection('families').doc(HDid).collection('dues').doc(kk).set(clean(v)).then(() => del('hanna', k)).catch(e => console.warn('migrate', e.code));
+  });
+}
+const hRoomDues = () => !Store.member && Store.mode === 'cloud' && hRoomId() && HDid === hRoomId() && !HDerr;
+function dueSrc() {
+  if (Store.member) return Fam.dues || {};
+  if (hRoomDues()) return HD;
+  const o = {}; Object.entries(S.hanna).forEach(([k, v]) => { if (k.startsWith('due_')) o[k] = v; if (k === 'duecfg') o._cfg = v; }); return o;
+}
+const dueList = () => Object.entries(dueSrc()).filter(([k]) => k !== '_cfg').map(([k, v]) => ({ k, ...v })).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.at || 0) - (b.at || 0));
+const dueCfg = () => dueSrc()._cfg || {};
+function duePut(k, v) {
+  v = clean(v);
+  if (Store.member) { famPut('dues', k, v); return; }
+  if (hRoomDues()) { HD = { ...HD, [k]: v }; Store.fs.collection('families').doc(HDid).collection('dues').doc(k).set(v).catch(e => toast('저장 실패: ' + (e.code || e.message))); render(); return; }
+  put('hanna', k === '_cfg' ? 'duecfg' : k, v);
+}
+function dueDel(k) {
+  if (Store.member) { famDel('dues', k); return; }
+  if (hRoomDues()) { const n = { ...HD }; delete n[k]; HD = n; Store.fs.collection('families').doc(HDid).collection('dues').doc(k).delete().catch(e => toast('삭제 실패: ' + (e.code || e.message))); render(); return; }
+  del('hanna', k);
+}
+const hCat = e => e.cat || (e.io === 'out' ? '기타 지출' : '기타 수입');
+const hSg = e => (e.io === 'out' ? -1 : 1) * (+e.amt || 0);
+const hWon = n => (+n || 0).toLocaleString('ko-KR') + '원';
+function hAcct(from, to) {
+  const L = dueList(), C = dueCfg(), inP = L.filter(e => e.date >= from && e.date <= to);
+  const carry = (+C.open || 0) + L.filter(e => e.date < from).reduce((n, e) => n + hSg(e), 0);
+  const inc = {}, out = {}; HCAT.in.forEach(c => { inc[c] = 0; }); HCAT.out.forEach(c => { out[c] = 0; });
+  const mem = {}, vis = {};
+  inP.forEach(e => { const c = hCat(e), v = hSg(e);
+    if (c in inc) inc[c] += v; else out[c] = (out[c] || 0) - v;
+    if (e.who && (c === '회비' || c === '심방 모금')) { const m = mem[e.who] = mem[e.who] || { fee: 0, gift: 0 }; if (c === '회비') m.fee += v; else m.gift += v; }
+    if (c === '심방 모금' || c === '심방비') { const t = e.tgt || '(대상 미기재)', x = vis[t] = vis[t] || { paid: 0, gift: 0 }; if (c === '심방비') x.paid -= v; else x.gift += v; } });
+  const I = Object.values(inc).reduce((a, b) => a + b, 0), X = Object.values(out).reduce((a, b) => a + b, 0);
+  return { from, to, L: inP, carry, inc, out, I, X, END: carry + I - X, mem, vis, C };
+}
+const hAcTitle = R => R.from.slice(0, 4) === R.to.slice(0, 4) ? R.from.slice(0, 4) + '년' : R.from.slice(0, 4) + '~' + R.to.slice(0, 4) + '년';
+const hDot = d => d.slice(0, 4) + '. ' + (+d.slice(5, 7)) + '. ' + (+d.slice(8, 10)) + '.';
+function hAcctHTML(R) {
+  const tb = (D, tot) => Object.entries(D).filter(([, v]) => v).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v.toLocaleString('ko-KR')}원</td></tr>`).join('') + `<tr class="tot"><td>합계</td><td class="n">${tot.toLocaleString('ko-KR')}원</td></tr>`;
+  const ms = Object.entries(R.mem).sort((a, b) => (b[1].fee + b[1].gift) - (a[1].fee + a[1].gift));
+  const vs = Object.entries(R.vis);
+  const n = x => x.toLocaleString('ko-KR');
+  return `<div class="hpo hacc"><h1>${hAcTitle(R)} 동래언약교회 한나회 회계보고</h1><div class="sub">기간: ${hDot(R.from)} ~ ${hDot(R.to)}</div>
+  <div class="sum"><div><small>전기 이월금</small><b>${n(R.carry)}원</b></div><div><small>수입</small><b>${n(R.I)}원</b></div><div><small>지출</small><b>${n(R.X)}원</b></div><div class="end"><small>잔액</small><b>${n(R.END)}원</b></div></div>
+  <div class="eq">${n(R.carry)} + ${n(R.I)} − ${n(R.X)} = <b>${n(R.END)}원</b></div>
+  <div class="three"><div><h2>수입</h2><table>${tb(R.inc, R.I)}</table></div><div><h2>지출</h2><table>${tb(R.out, R.X)}</table></div>
+  <div><h2>회원별 (원)</h2><table><tr><th>이름</th><th class="n">회비</th><th class="n">심방 모금</th></tr>${ms.map(([p, m]) => `<tr><td>${esc(p)}</td><td class="n">${n(m.fee)}</td><td class="n">${n(m.gift)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">이름을 적은 기록이 없습니다</td></tr>'}${ms.length ? `<tr class="tot"><td>합계</td><td class="n">${n(ms.reduce((a, [, m]) => a + m.fee, 0))}</td><td class="n">${n(ms.reduce((a, [, m]) => a + m.gift, 0))}</td></tr>` : ''}</table></div></div>
+  ${vs.length ? `<h2>심방비 (회원 모금 + 한나회 지원)</h2><table><tr><th>심방</th><th class="n">쓴 돈</th><th class="n">회원 모금</th><th class="n">한나회 지원</th></tr>${vs.map(([t, x]) => `<tr><td>${esc(t)}</td><td class="n">${n(x.paid)}</td><td class="n">${n(x.gift)}</td><td class="n">${n(x.paid - x.gift)}</td></tr>`).join('')}</table>` : ''}
+  <h2>거래 내역 (${R.L.length}건)</h2><table class="det"><tr><th>날짜</th><th>항목</th><th>내용</th><th class="n">금액</th></tr>${R.L.map(e => `<tr><td>${esc((e.date || '').slice(5).replace('-', '/'))}</td><td>${esc(hCat(e))}</td><td>${esc([e.memo, e.tgt && !(e.memo || '').includes(e.tgt) ? e.tgt : '', e.who].filter(Boolean).join(' · '))}</td><td class="n ${e.io === 'out' ? 'neg' : 'pos'}">${e.io === 'out' ? '−' : '+'}${n(+e.amt || 0)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">기간 안에 기록이 없습니다</td></tr>'}</table>
+  ${R.C.note ? `<p class="anote">※ ${esc(R.C.note).replace(/\n/g, '<br>※ ')}</p>` : ''}
+  <div class="sign"><p>위와 같이 보고합니다.<br><br>${+R.to.slice(0, 4) + 1}년 &nbsp;&nbsp;&nbsp;월 &nbsp;&nbsp;&nbsp;일</p><div class="s"><p>회장 ${esc(R.C.chair || '')} ________ (인)</p><p>회계 ${esc(R.C.treas || '')} ________ (인)</p></div></div></div>`;
+}
+function hAcctText(R) {
+  const L = [`📊 ${hAcTitle(R)} 한나회 회계보고`, '', `기간: ${hDot(R.from)} ~ ${hDot(R.to)}`, '', `▪ 전기 이월금: ${hWon(R.carry)}`, `▪ 수입: ${hWon(R.I)}`];
+  Object.entries(R.inc).filter(([, v]) => v).forEach(([k, v]) => L.push(`   - ${k}: ${hWon(v)}`));
+  L.push(`▪ 지출: ${hWon(R.X)}`); Object.entries(R.out).filter(([, v]) => v).forEach(([k, v]) => L.push(`   - ${k}: ${hWon(v)}`));
+  const vs = Object.values(R.vis); if (vs.length) { const g = vs.reduce((a, x) => a + x.gift, 0), pd = vs.reduce((a, x) => a + x.paid, 0); L.push(`   (심방비는 회원 모금 ${hWon(g)} + 한나회 지원 ${hWon(pd - g)})`); }
+  return L.concat([`▪ 잔액: ${hWon(R.END)}`, '', '자세한 내역은 첨부한 보고서를 봐 주세요.', '한 해 동안 함께해 주셔서 감사합니다 🙏']).join('\n');
+}
+function vHAcct() {
+  const ed = hCanAcct(), L = dueList(), C = dueCfg(), y = new Date().getFullYear();
+  if (!hAF) { hAF = y + '-01-01'; hAT = y + '-12-31'; }
+  const R = hAcct(hAF, hAT), years = [...new Set(L.map(e => +(e.date || '').slice(0, 4)).filter(Boolean).concat(y))].sort();
+  let bal = +C.open || 0; const rows = L.map(e => { bal += hSg(e); return { ...e, bal }; }).reverse();
+  const names = [...new Set([...hSlots().flatMap(hPpl), ...hu(hPE().hanna), ...hu(hPE().bebe)])].sort();
+  const warn = !Store.member && Store.mode === 'cloud' && hRoomId() && HDerr ? '<p class="hwarn">회원방 장부를 열지 못해 내 계정에 적고 있습니다. Firebase 보안 규칙에 회계 장부 부분을 붙여 넣으면 회원방으로 옮겨집니다.</p>' : '';
+  const where = Store.member ? (ed ? '회계로 지정되어 장부를 적을 수 있습니다.' : '회계 장부를 볼 수 있습니다. 적는 것은 회장님과 회계만 합니다.') : hRoomDues() ? '회원방 장부입니다. 회원은 보기만 하고, 회계로 지정한 분은 함께 적을 수 있습니다(회원방 → 관리).' : '내 계정에 적습니다. 회원방을 만들면 회원방 장부로 옮겨집니다.';
+  return `<div class="grid">${ed ? `<section class="card"><h2>💰 장부에 적기</h2>${warn}
+    <div class="row2"><input type="date" id="haD" value="${today()}" aria-label="날짜"><select id="haC" aria-label="항목"><optgroup label="들어옴">${HCAT.in.map(c => `<option>${c}</option>`).join('')}</optgroup><optgroup label="나감">${HCAT.out.map(c => `<option>${c}</option>`).join('')}</optgroup></select></div>
+    <div class="row2" style="margin-top:6px"><input type="text" id="haW" list="haNames" placeholder="이름 (회비·모금 낸 분)" aria-label="이름"><input type="text" id="haT" placeholder="심방 대상 (심방만)" aria-label="심방 대상"></div>
+    <datalist id="haNames">${names.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+    <div class="row2" style="margin-top:6px"><input type="text" id="haM" placeholder="내용 (예: 3월 모임 간식)" aria-label="내용"><input type="text" id="haA" inputmode="numeric" placeholder="금액" aria-label="금액" style="max-width:120px"></div>
+    <label class="muted hsmall" style="display:block;margin-top:6px"><input type="checkbox" id="haRev"> 반대로 적기 (잘못 들어온 돈을 돌려줌 · 먼저 낸 돈을 돌려받음 등)</label>
+    <button class="btn pri" data-act="h_aadd" style="margin-top:6px">적기</button></section>` : ''}
+  <section class="card"><div class="hd"><h2>장부</h2><span class="hbal">잔액 <b>${hWon(bal)}</b></span></div><p class="muted hsmall">${where}</p>
+    ${rows.length ? `<div class="htbl"><table><thead><tr><th>날짜</th><th>항목</th><th>내용</th><th>들어옴</th><th>나감</th><th>잔액</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>${rows.map(d => `<tr><td>${esc((d.date || '').slice(2).replace(/-/g, '/'))}</td><td>${esc(hCat(d))}</td><td>${esc([d.memo, d.tgt, d.who].filter(Boolean).join(' · '))}</td><td>${d.io === 'out' ? '' : hWon(d.amt)}</td><td>${d.io === 'out' ? hWon(d.amt) : ''}</td><td>${hWon(d.bal)}</td>${ed ? `<td><button class="btn sm" data-act="h_adel" data-k="${esc(d.k)}" aria-label="지우기">×</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">아직 기록이 없습니다.</p>'}
+    <p class="muted hsmall">시작 잔액 ${hWon(C.open)}${C.openDate ? ' (' + esc(C.openDate) + ')' : ''}</p></section>
+  ${ed ? `<section class="card"><h2>보고서 설정</h2>
+    <div class="row2"><label class="hfl" style="flex:1"><span>시작 잔액 (인수받은 돈)</span><input type="text" id="hcO" inputmode="numeric" value="${+C.open || ''}" placeholder="0"></label><label class="hfl" style="flex:1"><span>시작 날짜</span><input type="date" id="hcD" value="${esc(C.openDate || '')}"></label></div>
+    <div class="row2"><label class="hfl" style="flex:1"><span>회장</span><input type="text" id="hcC" value="${esc(C.chair || '')}"></label><label class="hfl" style="flex:1"><span>회계</span><input type="text" id="hcT" value="${esc(C.treas || '')}"></label></div>
+    <label class="hfl"><span>보고서 아래 메모 (한 줄에 하나)</span><textarea id="hcN" rows="2">${esc(C.note || '')}</textarea></label>
+    <button class="btn" data-act="h_acfg">설정 저장</button></section>` : ''}
+  <section class="card"><h2>📊 회계보고</h2>
+    <div class="pills">${years.map(v => `<button data-act="h_aper" data-k="${v}" aria-pressed="${hAF === v + '-01-01' && hAT === v + '-12-31'}">${v}년</button>`).join('')}</div>
+    <div class="row2"><input type="date" id="haF" value="${hAF}" aria-label="시작"><input type="date" id="haTo" value="${hAT}" aria-label="끝"><button class="btn sm" data-act="h_aper" data-k="set">기간 적용</button></div>
+    <p class="muted hsmall">이월 ${hWon(R.carry)} · 수입 ${hWon(R.I)} · 지출 ${hWon(R.X)} · 잔액 <b>${hWon(R.END)}</b></p>
+    <div class="row2"><button class="btn pri" data-act="h_aprint">인쇄 · PDF 저장</button><button class="btn" data-act="h_acopy">밴드·카톡 요약 글 복사</button></div>
+    <p class="muted hsmall">인쇄는 <b>A4 · 세로 · 배경 그래픽 켜기</b>로 하세요.</p></section></div>
+  <div class="hpwrap" id="hpwrap">${hAcctHTML(R)}</div>`;
 }
 async function hAction(a, id, k, b) {
   switch (a) {
@@ -2135,8 +2240,19 @@ async function hAction(a, id, k, b) {
     case 'h_nadd': { const t = val('hnT'), bd = val('hnB'); if (!t && !bd) { $('hnT').focus(); return true; } put('hanna', 'note_' + uid(), { date: val('hnD') || today(), kind: val('hnK') || '메모', title: t || '(제목 없음)', body: bd, at: Date.now() }); toast('기록했습니다'); return true; }
     case 'h_ncopy': { const n = S.hanna[k]; copy(`[${n.kind}] ${n.title} (${n.date})\n${n.body || ''}`); return true; }
     case 'h_ndel': { const o = S.hanna[k]; if (confirm('이 기록을 지울까요?')) { del('hanna', k); toast('지웠습니다', () => put('hanna', k, o)); } return true; }
-    case 'h_dadd': { const amt = Math.abs(+val('hdA') || 0), t = val('hdT'); if (!amt) { $('hdA').focus(); return true; } put('hanna', 'due_' + uid(), { date: val('hdD') || today(), io: val('hdIO') || 'in', memo: t, amt, at: Date.now() }); toast('적었습니다'); return true; }
-    case 'h_ddel': { const o = S.hanna[k]; del('hanna', k); toast('지웠습니다', () => put('hanna', k, o)); return true; }
+    case 'h_aadd': { if (!hCanAcct()) return true; const amt = Math.abs(+String(val('haA')).replace(/[^0-9]/g, '') || 0), memo = val('haM'), cat = val('haC'); if (!amt) { $('haA').focus(); return true; }
+      const io = HCAT.out.includes(cat) ? 'out' : HCAT.in.includes(cat) ? 'in' : 'in', rev = $('haRev') && $('haRev').checked;
+      duePut('due_' + uid(), { date: val('haD') || today(), io: rev ? (io === 'in' ? 'out' : 'in') : io, cat, who: val('haW'), tgt: val('haT'), memo, amt, at: Date.now(), by: Store.uid || '' });
+      ['haA', 'haM', 'haW', 'haT'].forEach(x => { if ($(x)) $(x).value = ''; }); toast('적었습니다'); return true; }
+    case 'h_adel': { if (!hCanAcct()) return true; const o = dueSrc()[k]; if (!o || !confirm('이 기록을 지울까요?')) return true; dueDel(k); toast('지웠습니다', () => duePut(k, o)); return true; }
+    case 'h_acfg': { if (!hCanAcct()) return true; duePut('_cfg', { ...dueCfg(), open: +String(val('hcO')).replace(/[^0-9-]/g, '') || 0, openDate: val('hcD'), chair: val('hcC'), treas: val('hcT'), note: val('hcN'), at: Date.now() }); toast('저장했습니다'); return true; }
+    case 'h_aper': { if (k === 'set') { hAF = val('haF') || hAF; hAT = val('haTo') || hAT; } else { const y = +k; hAF = y + '-01-01'; hAT = y + '-12-31'; } render(); return true; }
+    case 'h_acopy': copy(hAcctText(hAcct(hAF, hAT))); return true;
+    case 'h_aprint': {
+      const st = document.createElement('style'); st.id = 'hpage'; st.textContent = '@page{size:A4 portrait;margin:0}'; document.head.appendChild(st);
+      document.body.classList.add('hprint'); const p = document.querySelector('.hpo'); if (p) p.style.zoom = '';
+      setTimeout(() => { window.print(); setTimeout(() => { document.body.classList.remove('hprint'); st.remove(); hFit(); }, 500); }, 100); return true;
+    }
   }
   return false;
 }

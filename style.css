@@ -413,3 +413,15 @@ table.stat th{min-width:70px}
 .hpo.hm .ft{font-size:8pt;bottom:3mm;padding:0 14mm}
 @media print{body.hprint .top,body.hprint .tabs,body.hprint .seg,body.hprint main>*:not(.hpwrap){display:none!important}
  body.hprint,body.hprint main{margin:0!important;padding:0!important;background:#fff}body.hprint .hpwrap{margin:0;border-radius:0;overflow:visible}body.hprint .hpo{box-shadow:none;zoom:1!important}}
+/* 한나회 회계보고 (A4 세로) */
+.hpo.hacc{width:210mm;padding:14mm;background:#fff;font-size:10.5pt;color:#222}
+.hacc h1{text-align:center;font-size:19pt;margin:0 0 1mm;color:#222;text-shadow:none;background:none;-webkit-text-fill-color:#222}.hacc .sub{text-align:center;color:#555;margin-bottom:6mm}
+.hacc .sum{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;margin-bottom:5mm}.hacc .sum div{border:1px solid #cfd8e3;border-radius:3mm;padding:3mm;text-align:center;background:#f6f9fc}
+.hacc .sum small{display:block;color:#555;font-size:9pt}.hacc .sum b{font-size:14pt}.hacc .sum .end{background:#fff7d6;border-color:#e5c84a}
+.hacc .eq{text-align:center;margin:-2mm 0 5mm;color:#444}
+.hacc h2{font-size:12pt;border-left:4px solid #3B4A5C;padding-left:2mm;margin:5mm 0 2mm;color:#222}
+.hacc table{border-collapse:collapse;width:100%}.hacc td,.hacc th{border-bottom:1px solid #e2e2e2;padding:1.3mm 2mm;text-align:left;color:#222}.hacc th{background:#3B4A5C;color:#fff;font-weight:700}
+.hacc .n{text-align:right;white-space:nowrap}.hacc .tot td{font-weight:800;border-top:2px solid #333}.hacc .pos{color:#1d6fb8}.hacc .neg{color:#c2412d}
+.hacc .three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5mm}.hacc .det td{font-size:9.3pt;padding:.8mm 2mm}.hacc .muted{color:#888}
+.hacc .anote{font-size:9pt;color:#666;margin-top:3mm}.hacc .sign{margin-top:6mm;display:flex;justify-content:space-between;align-items:flex-end}.hacc .sign p{margin:0}.hacc .sign .s{display:flex;gap:10mm}
+@media print{body.hprint .hpo.hacc{overflow:visible}body.hprint .hacc tr{break-inside:avoid}}
