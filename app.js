@@ -2190,10 +2190,13 @@ function vHAcct() {
     ${rows.length ? `<div class="htbl"><table><thead><tr><th>날짜</th><th>항목</th><th>내용</th><th>들어옴</th><th>나감</th><th>잔액</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>${rows.map(d => `<tr><td>${esc((d.date || '').slice(2).replace(/-/g, '/'))}</td><td>${esc(hCat(d))}</td><td>${esc([d.memo, d.tgt, d.who].filter(Boolean).join(' · '))}</td><td>${d.io === 'out' ? '' : hWon(d.amt)}</td><td>${d.io === 'out' ? hWon(d.amt) : ''}</td><td>${hWon(d.bal)}</td>${ed ? `<td><button class="btn sm" data-act="h_adel" data-k="${esc(d.k)}" aria-label="지우기">×</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">아직 기록이 없습니다.</p>'}
     <p class="muted hsmall">시작 잔액 ${hWon(C.open)}${C.openDate ? ' (' + esc(C.openDate) + ')' : ''}</p></section>
   ${ed ? `<section class="card"><h2>보고서 설정</h2>
-    <div class="row2"><label class="hfl" style="flex:1"><span>시작 잔액 (인수받은 돈)</span><input type="text" id="hcO" inputmode="numeric" value="${+C.open || ''}" placeholder="0"></label><label class="hfl" style="flex:1"><span>시작 날짜</span><input type="date" id="hcD" value="${esc(C.openDate || '')}"></label></div>
+    <div class="row2"><label class="hfl" style="flex:1"><span>장부 시작 잔액 (처음 한 번만)</span><input type="text" id="hcO" inputmode="numeric" value="${+C.open || ''}" placeholder="0"></label><label class="hfl" style="flex:1"><span>시작 날짜</span><input type="date" id="hcD" value="${esc(C.openDate || '')}"></label></div>
     <div class="row2"><label class="hfl" style="flex:1"><span>회장</span><input type="text" id="hcC" value="${esc(C.chair || '')}"></label><label class="hfl" style="flex:1"><span>회계</span><input type="text" id="hcT" value="${esc(C.treas || '')}"></label></div>
+    <p class="muted hsmall">시작 잔액은 장부를 처음 시작할 때의 돈입니다. 해마다 바꾸지 마세요. 다음 해 이월금은 장부로 자동 계산됩니다.</p>
     <label class="hfl"><span>보고서 아래 메모 (한 줄에 하나)</span><textarea id="hcN" rows="2">${esc(C.note || '')}</textarea></label>
-    <button class="btn" data-act="h_acfg">설정 저장</button></section>` : ''}
+    <button class="btn" data-act="h_acfg">설정 저장</button>
+    <h3 style="margin-top:14px">장부 파일 불러오기</h3><p class="muted hsmall">받은 <b>한나회 장부 파일(.json)</b>을 고르면 거래 기록이 장부에 들어옵니다. 이미 있는 기록은 겹쳐 넣지 않습니다.</p>
+    <label class="btn">파일 고르기<input type="file" id="haFile" accept=".json,application/json" hidden></label></section>` : ''}
   <section class="card"><h2>📊 회계보고</h2>
     <div class="pills">${years.map(v => `<button data-act="h_aper" data-k="${v}" aria-pressed="${hAF === v + '-01-01' && hAT === v + '-12-31'}">${v}년</button>`).join('')}</div>
     <div class="row2"><input type="date" id="haF" value="${hAF}" aria-label="시작"><input type="date" id="haTo" value="${hAT}" aria-label="끝"><button class="btn sm" data-act="h_aper" data-k="set">기간 적용</button></div>
@@ -2256,6 +2259,20 @@ async function hAction(a, id, k, b) {
   }
   return false;
 }
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'haFile' || !e.target.files[0] || !hCanAcct()) return;
+  try {
+    const j = JSON.parse(await e.target.files[0].text());
+    if (j.kind !== 'hanna-dues' || !j.items) throw new Error('형식');
+    const have = dueSrc(), add = Object.entries(j.items).filter(([k]) => k !== '_cfg' && !have[k]);
+    if (!confirm(`거래 ${add.length}건을 장부에 넣을까요?` + (Object.keys(j.items).length - add.length ? ` (이미 있는 ${Object.keys(j.items).length - add.length}건은 건너뜁니다)` : ''))) { e.target.value = ''; return; }
+    add.forEach(([k, v]) => duePut(k, v));
+    if (j.cfg && !have._cfg) duePut('_cfg', j.cfg);
+    const ds = add.map(([, v]) => v.date).sort(); if (ds.length) { hAF = ds[0]; hAT = ds[ds.length - 1]; }
+    toast(`${add.length}건을 넣었습니다`); render();
+  } catch (er) { toast('한나회 장부 파일이 아닙니다'); }
+  e.target.value = '';
+});
 document.addEventListener('change', async e => {
   if (e.target.id !== 'hFile' || !e.target.files[0]) return;
   try {
