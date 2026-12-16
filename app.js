@@ -1757,7 +1757,7 @@ function hPool(s, role) {
   let L;
   if (role === 'ramen') L = hu(P.ramen);
   else if (role === 'ban') L = s.kind === 'youth' ? hu(P.youth) : [...hu(P.hanna), ...hu(P.bebe)];
-  else L = (s.kind === 'youth' ? hu(P.youth) : [...hu(P.hanna), ...hu(P.bebe), ...hu(P.youth), ...hu(P.other)]).filter(p => !teach.includes(p));
+  else L = (s.kind === 'youth' ? hu(P.youth) : [...hu(P.hanna), ...hu(P.bebe), ...hu(P.youth), ...hu(P.other)]).filter(p => !teach.includes(p) && !hu(P.nodish).includes(p));
   return [...new Set(L)].filter(p => !ex.has(p));
 }
 /* 원칙 점검: 어긋나는 자리를 모두 찾는다 (soft = 참고만) */
@@ -1775,6 +1775,7 @@ function hCheck(sl) {
     [['ramen', [s.ramen]], ['ban', s.ban], ['dish', s.dish], ['tidy', [s.tidy]]].forEach(([r, a]) => hu(a).filter(Boolean).forEach(p => {
       if (!hu(P.excl).includes(p) && !hPool(s, r).includes(p)) iss.push({ i, p, msg: HROLE[r] + ' 명단에 없는 분', soft: true });
     }));
+    const yn = [...hu(s.dish), s.tidy].filter(p => hu(P.youth).includes(p)); if (yn.length > (hVac(s.date) ? 2 : 1)) iss.push({ i, p: yn[yn.length - 1], msg: '청년이 같은 날 ' + yn.length + '명 (떨어뜨려 넣기)', soft: true });
     const m = s.date.slice(0, 7);
     if (s.ramen) (mR[m] = mR[m] || {})[s.ramen] = i;
     if (s.kind === 'meal') hu(s.ban).forEach(p => { (mB[m] = mB[m] || {})[p] = i; });
@@ -1944,7 +1945,8 @@ function vHRule() {
     <li>🍚 <b>2·4주 식사조</b>: 한나회·뵈뵈회 자매님 두 분이 짝을 이룹니다. 같은 짝이 겹치지 않게 했습니다.</li>
     <li>🙌 <b>5주</b>: 청년회가 식사·설거지·뒷정리를 모두 섬깁니다.</li>
     <li>🎁 <b>어린이주일·성탄절</b>: 바나바회가 섬깁니다.</li>
-    <li>🧽 <b>설거지 2명 · 🧹 뒷정리 1명은 매주</b> 있습니다. 목사님·장로님·제직회·교사는 뺍니다.</li>
+    <li>🧽 <b>설거지 2명 · 🧹 뒷정리 1명은 매주</b> 있습니다. 목사님·장로님·제직회·교사는 빼고, ${L(P.nodish)} 님도 설거지·뒷정리에서 뺍니다.</li>
+    <li>🙋 청년은 설거지·뒷정리에 <b>한 주일에 한 명</b>(방학 때는 두 명까지), 몇 주씩 떨어뜨려 넣습니다.</li>
     <li>📅 같은 달에 <b>간단식과 식사조를 모두 맡지 않게</b>, 같은 날 두 가지를 맡지 않게 합니다.</li>
     <li>🏫 방학(${esc(hVacR().map(([a, b]) => hMD(a) + '~' + hMD(b)).join(', '))}): ${L(P.novac)} 님은 쉬고, ${L(P.vacpref)} 님은 방학 위주로 섬깁니다.</li>
     <li>⚖️ 1년 맡는 횟수를 고르게 나눴습니다. 바꿀 때도 아래 횟수를 보고 적게 맡은 분께 부탁하세요.</li></ul>
@@ -1960,6 +1962,7 @@ function vHRule() {
     ${fld('hpTeach', '교사 (설거지 제외)', L(P.teach))}
     ${fld('hpOther', '그 밖의 설거지 (남자 성도 등)', L(P.other))}
     ${fld('hpExcl', '빼는 분 (목사님·장로님·제직회·산모 등)', L(P.excl))}
+    ${fld('hpNodish', '설거지·뒷정리만 빼는 분', L(P.nodish))}
     ${fld('hpNovac', '방학 중 쉬는 분', L(P.novac))}
     ${fld('hpVacp', '방학 위주로 섬기는 분', L(P.vacpref))}
     ${fld('hpVac', '방학 기간', esc(vac), '한 줄에 하나씩: 2027-07-18~2027-08-22')}
@@ -2012,7 +2015,7 @@ async function hAction(a, id, k, b) {
     case 'h_psave': {
       const vac = val('hpVac').split('\n').map(x => x.split('~').map(y => y.trim())).filter(x => x.length === 2 && /^\d{4}-\d\d-\d\d$/.test(x[0]) && /^\d{4}-\d\d-\d\d$/.test(x[1])).map(x => x.join('~'));
       const start = {}; val('hpStart').split('\n').forEach(x => { const m = x.trim().match(/^(.+?)\s+(\d{4}-\d\d-\d\d)$/); if (m) start[m[1].trim()] = m[2]; });
-      put('hanna', 'people', { ...hPE(), me: val('hpMe'), ramen: hList('hpRamen'), hanna: hList('hpHanna'), bebe: hList('hpBebe'), youth: hList('hpYouth'), teach: hList('hpTeach'), other: hList('hpOther'), excl: hList('hpExcl'), novac: hList('hpNovac'), vacpref: hList('hpVacp'), vac, start });
+      put('hanna', 'people', { ...hPE(), me: val('hpMe'), ramen: hList('hpRamen'), hanna: hList('hpHanna'), bebe: hList('hpBebe'), youth: hList('hpYouth'), teach: hList('hpTeach'), other: hList('hpOther'), excl: hList('hpExcl'), nodish: hList('hpNodish'), novac: hList('hpNovac'), vacpref: hList('hpVacp'), vac, start });
       toast('명단을 저장했습니다'); return true;
     }
     case 'h_export': {
