@@ -36,7 +36,7 @@ async function copy(text) {
 }
 
 /* ───────── 저장소 ───────── */
-const COLS = ['routines','checks','todos','diary','books','reads','bible','notes','progress','cards','studylog','settings','jubo','hw','prayer','ptopics','workout','tlog','hanna'];
+const COLS = ['routines','checks','todos','diary','books','reads','bible','notes','progress','cards','studylog','settings','jubo','hw','prayer','ptopics','workout','tlog','hanna','pets'];
 const S = {}; COLS.forEach(c => S[c] = {});
 const Store = { mode: 'loading', uid: null, email: '', fs: null, refs: {}, q: {}, member: false, personal: '' };
 const isMem = () => Store.member && Store.mode === 'cloud';
@@ -294,19 +294,19 @@ function render() {
   if (Store.mode === 'member') { const bs = document.querySelector('.brand > span:last-child'), H = famIsH(); if (bs) bs.textContent = H ? '동래언약교회 한나회' : '나의 포털'; document.title = H ? '한나회' : '나의 포털'; main.innerHTML = vFam(); if (H && famTab === 'acct') setTimeout(hFit, 0); return; }
   if (Store.mode === 'denied') { main.innerHTML = '<div class="lock card"><h2>주인만 사용할 수 있습니다</h2><p class="muted">' + esc(Store.email) + ' 계정은 이 포털에 등록되어 있지 않습니다.<br>가족이라면 관리자에게 받은 초대 링크로 들어와 주세요.</p></div>'; return; }
   if (isMem() && (route === 'study' || route === 'review' || route === 'hanna')) route = 'home';
-  const V = { home: vHome, todo: vTodo, study: vStudy, review: vReview, diary: vDiary, books: vBooks, faith: vFaith, workout: () => woView === 'log' ? vTlog() : vWorkout(), settings: vSettings, hanna: vHanna }[route] || vHome;
+  const V = { home: vHome, todo: vTodo, study: vStudy, review: vReview, diary: vDiary, books: vBooks, faith: vFaith, workout: () => woView === 'log' ? vTlog() : vWorkout(), settings: vSettings, hanna: vHanna, pets: vPets }[route] || vHome;
   main.innerHTML = segFor(route) + V();
   if (route === 'hanna' && (hView === 'print' || hView === 'acct')) setTimeout(hFit, 0);
 }
 main.addEventListener('focusout', () => setTimeout(() => { if (pending) render(); }, 0));
-function go() { const h = location.hash.slice(1); route = ['home','todo','study','review','diary','books','faith','workout','settings','hanna'].includes(h) ? h : 'home'; flushDiary(); const a = document.activeElement; if (a && main.contains(a)) a.blur(); pending = false; window.scrollTo(0, 0); render(); }
+function go() { const h = location.hash.slice(1); route = ['home','todo','study','review','diary','books','faith','workout','settings','hanna','pets'].includes(h) ? h : 'home'; flushDiary(); const a = document.activeElement; if (a && main.contains(a)) a.blur(); pending = false; window.scrollTo(0, 0); render(); }
 window.addEventListener('hashchange', go);
 
-const TABOF = { review: 'study', diary: 'record', books: 'record', faith: 'record', workout: 'record', settings: 'more', hanna: 'more' };
+const TABOF = { review: 'study', diary: 'record', books: 'record', faith: 'record', workout: 'record', pets: 'record', settings: 'more', hanna: 'more' };
 function segFor(r) {
   const a = (h, n, on) => `<a href="#${h}"${on ? ' aria-current="page"' : ''}>${n}</a>`;
   if (r === 'study' || r === 'review') { const n = dueCards().length; return `<nav class="seg" aria-label="공부">${a('study', '교재 · 수업', r === 'study')}${a('review', '복습' + (n ? `<b>${n}</b>` : ''), r === 'review')}</nav>`; }
-  if (['diary', 'books', 'faith', 'workout'].includes(r)) return `<nav class="seg" aria-label="기록">${a('diary', '일기', r === 'diary')}${a('workout', '운동', r === 'workout')}${a('books', '독서', r === 'books')}${a('faith', '신앙', r === 'faith')}</nav>`;
+  if (['diary', 'books', 'faith', 'workout', 'pets'].includes(r)) return `<nav class="seg" aria-label="기록">${a('diary', '일기', r === 'diary')}${a('workout', '운동', r === 'workout')}${a('books', '독서', r === 'books')}${a('faith', '신앙', r === 'faith')}${a('pets', '반려동물', r === 'pets')}</nav>`;
   if ((r === 'settings' || r === 'hanna') && !isMem()) return `<nav class="seg" aria-label="더보기">${a('settings', '설정', r === 'settings')}${a('hanna', '한나회', r === 'hanna')}</nav>`;
   return '';
 }
@@ -420,6 +420,7 @@ function vHome() {
         <button data-go="faith">📖 말씀 ${bs}일</button>
         ${reading ? `<button data-go="books">📚 ${reading[1].pages ? Math.round(bookPage(reading[0]) / reading[1].pages * 100) + '%' : esc(reading[1].title)}</button>` : ''}
         <button data-go="diary">${S.diary[t] ? '✍️ 일기 씀' : '✍️ 일기 쓰기'}</button>
+        ${petChips()}
         ${!isMem() && hNext() ? (n => `<button data-go="hanna" class="${hPpl(n).includes(hMe()) ? 'hot' : ''}">🍚 ${n.date === t ? '오늘' : hMD(n.date)} 봉사${hPpl(n).includes(hMe()) ? ' · 내 차례' : ''}</button>`)(hNext()) : ''}
       </div>
     </section>
@@ -2285,6 +2286,325 @@ document.addEventListener('change', async e => {
   e.target.value = '';
 });
 
+
+/* ───────── 🐾 반려동물: 기념일 · 나이 · 돌봄 주기 · 건강 기록 · 몸무게 · 앨범 ─────────
+   S.pets: p_* (동물), c_* (돌봄: every일마다, last 마지막 한 날), l_* (기록) */
+const PSP = { cat: ['고양이', '🐱', 'kg'], dog: ['강아지', '🐶', 'kg'], turtle: ['거북', '🐢', 'g'], etc: ['기타', '🐾', 'g'] };
+const PTYPE = { daily: ['📝', '일상'], vet: ['🩺', '병원'], vac: ['💉', '예방접종'], med: ['💊', '약·구충'], weight: ['⚖️', '몸무게'], groom: ['🛁', '목욕·미용'], food: ['🍽', '사료·먹이'], care: ['✅', '돌봄'] };
+const PCARE = {
+  cat: [['🧹', '모래 전체 갈기', 14], ['✂️', '발톱 깎기', 14], ['🦷', '양치', 2], ['🪮', '빗질', 3], ['💧', '물그릇·급수기 씻기', 2], ['🐛', '외부 기생충 약', 30], ['💊', '내부 구충', 90], ['💉', '종합백신', 365], ['🩺', '건강검진', 365], ['⚖️', '몸무게 재기', 30]],
+  dog: [['🦮', '산책', 1], ['🦷', '양치', 2], ['🛁', '목욕', 30], ['✂️', '발톱 깎기', 30], ['❤️', '심장사상충 약', 30], ['💉', '종합백신', 365], ['🩺', '건강검진', 365], ['⚖️', '몸무게 재기', 30]],
+  turtle: [['🍽', '먹이 주기', 2], ['☀️', '일광욕 (UVB)', 3], ['💧', '물 갈기', 7], ['🔧', '여과기 청소', 30], ['🧽', '수조 대청소', 30], ['🐚', '등껍질·피부 살펴보기', 7], ['💡', 'UVB 램프 교체', 180], ['⚖️', '몸무게 재기', 30], ['🩺', '동물병원 검진', 365]],
+  etc: [['⚖️', '몸무게 재기', 30]]
+};
+const PTIPS = {
+  cat: ['5~6살부터는 1년에 한 번 건강검진(피검사·치아)을 받으면 콩팥·치석 문제를 일찍 찾을 수 있어요.', '물을 많이 마시게 해 주세요. 흐르는 급수기나 물그릇을 여러 곳에 두면 좋아요.', '양치는 매일이 가장 좋고, 어렵다면 이틀에 한 번이라도 꾸준히 해 주세요.', '갑자기 밥을 안 먹거나 화장실에 자주 들락거리면(특히 소변이 안 나오면) 바로 병원에 가세요.'],
+  munchkin: ['먼치킨은 다리가 짧아 <b>관절과 척추</b>에 부담이 갈 수 있어요. 높은 곳에는 계단이나 디딤대를 놓아 주세요.', '<b>몸무게 관리</b>가 특히 중요해요. 살이 찌면 짧은 다리와 허리에 무리가 가니 한 달에 한 번 몸무게를 재 보세요.', '걸음걸이가 이상하거나 뛰기를 꺼리면 관절 검사를 받아 보세요.'],
+  cooter: ['페닌슐라쿠터는 다 자라면 <b>30cm 안팎</b>까지 크는 큰 거북이에요(암컷이 더 커요). 크는 만큼 수조를 넓혀 주세요(등껍질 길이의 4~5배 이상).', '어릴 때는 단백질(사료·새우)을 먹지만 <b>자랄수록 채식</b>이 중심이 돼요. 상추·청경채·케일·물풀 같은 잎채소를 자주 주세요. 시금치는 칼슘 흡수를 막아 조금만 주세요.', '<b>칼슘</b>이 중요해요. 갑오징어뼈를 넣어 두거나 칼슘제를 가끔 뿌려 주세요.', '<b>일광욕 자리는 30~35도</b>, 물은 24~27도로 맞춰 주세요. 몸 전체가 물 밖으로 나와 말릴 수 있는 육지가 필요해요.', '겁이 많고 잘 놀라는 편이라 수조 주변을 조용하게 해 주세요.', '30년 넘게 사는 거북이에요. 외래종이라 절대 자연에 놓아주면 안 돼요.'],
+  dog: ['산책은 날마다, 심장사상충 약은 한 달에 한 번 잊지 마세요.', '양치와 귀 청소를 꾸준히 해 주세요.'],
+  turtle: ['물 온도는 <b>24~28도</b>로 맞추고, <b>UVB 램프와 일광욕</b>은 등껍질과 뼈 건강에 꼭 필요해요. 램프는 빛이 나도 6개월쯤 지나면 효과가 줄어 바꿔 주세요.', '거북은 물을 쉽게 더럽혀요. 물은 자주 갈고 여과기를 써 주세요.', '등껍질이 물러지거나 흰 반점·벗겨짐이 보이면 병원에 가 보세요.', '겨울잠은 건강할 때만 안전해요. 실내에서 키우면 히터로 물 온도를 유지하는 집이 많아요.', '거북을 만진 뒤에는 꼭 손을 씻어 주세요(살모넬라 예방).']
+};
+let petAiPh = [], petAiQ = '', petSel = null, petTab = 'care', petPend = [], petLogF = 'all', petAdd = false, petEdit = false;
+const petList = () => Object.entries(S.pets || {}).filter(([k]) => k.startsWith('p_')).map(([k, v]) => ({ k, ...v })).sort((a, b) => (a.order || 0) - (b.order || 0) || (a.at || 0) - (b.at || 0));
+const petCares = pk => Object.entries(S.pets || {}).filter(([k, v]) => k.startsWith('c_') && v.pid === pk).map(([k, v]) => ({ k, ...v }));
+const petLogs = pk => Object.entries(S.pets || {}).filter(([k, v]) => k.startsWith('l_') && v.pid === pk).map(([k, v]) => ({ k, ...v })).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0));
+const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+function petAge(from, to) {
+  if (!from) return null; const a = parse(from), b = parse(to || today());
+  let y = b.getFullYear() - a.getFullYear(), m = b.getMonth() - a.getMonth(); if (b.getDate() < a.getDate()) m--; if (m < 0) { y--; m += 12; }
+  return { y, m, d: daysBetween(from, to || today()) };
+}
+const ageTx = A => !A ? '' : A.y ? `${A.y}살${A.m ? ' ' + A.m + '개월' : ''}` : `${A.m}개월`;
+const durTx = A => !A ? '' : A.y ? `${A.y}년${A.m ? ' ' + A.m + '개월' : ''}` : `${A.m}개월`;
+function humanAge(sp, A) {
+  if (!A || (sp !== 'cat' && sp !== 'dog')) return null; const y = A.y + A.m / 12;
+  return Math.round(y < 1 ? y * 15 : y < 2 ? 15 + (y - 1) * 9 : 24 + (y - 2) * 4);
+}
+/* 다가오는 기념일: 생일·입양 기념일 */
+function petAnn(p) {
+  const t = today(), out = [];
+  [['birth', '🎂', '생일', n => n + '번째 생일'], ['adopt', '🏡', '입양 기념일', n => '함께한 지 ' + n + '년']].forEach(([f, ic, nm, lab]) => {
+    const v = p[f]; if (!v) return; const y0 = +v.slice(0, 4); let y = +t.slice(0, 4), d = y + v.slice(4); if (d < t) { y++; d = y + v.slice(4); }
+    out.push({ ic, nm, date: d, n: y - y0, label: lab(y - y0), dd: daysBetween(t, d) });
+  });
+  return out.sort((a, b) => a.dd - b.dd);
+}
+const petDue = c => c.last ? addDays(c.last, c.every || 1) : null;
+const petDueDD = c => c.last ? daysBetween(today(), petDue(c)) : 9999;
+const petDueAll = () => petList().flatMap(p => petCares(p.k).filter(c => !c.off && petDueDD(c) <= 0).map(c => ({ p, c })));
+function petChips() {
+  if (isMem() && !Store.personal) return '';
+  const an = petList().flatMap(p => petAnn(p).filter(a => a.dd <= 30).map(a => ({ p, a }))).sort((x, y) => x.a.dd - y.a.dd).slice(0, 2);
+  const dn = petDueAll().length;
+  return an.map(({ p, a }) => `<button data-go="pets" class="${a.dd <= 7 ? 'hot' : ''}">${a.ic} ${esc(p.name)} ${a.dd === 0 ? '오늘 ' + a.label + '!' : a.label + ' D-' + a.dd}</button>`).join('')
+    + (dn ? `<button data-go="pets" class="hot">🐾 돌봄 ${dn}가지</button>` : '');
+}
+const petImg = (id, cls) => { if (!id) return ''; if (!PH[id]) setTimeout(() => photoLoad(id), 0); const v = PH[id]; return `<img class="${cls || ''}" data-ph="${esc(id)}"${/^data:/.test(v || '') ? ` src="${v}"` : ''} alt="사진" data-act="phview" data-id="${esc(id)}">`; };
+function petSpark(pk, unit) {
+  const ws = petLogs(pk).filter(l => +l.w > 0).reverse().slice(-12); if (ws.length < 2) return ws.length ? `<p class="muted">지금 ${ws[0].w}${unit} (${md(ws[0].date)})</p>` : '<p class="muted">몸무게를 기록하면 그래프가 그려집니다.</p>';
+  const v = ws.map(l => +l.w), lo = Math.min(...v), hi = Math.max(...v), W = 300, H = 80, rg = hi - lo || 1;
+  const pts = v.map((x, i) => [8 + i * (W - 16) / (v.length - 1), H - 10 - (x - lo) / rg * (H - 24)]);
+  const diff = v[v.length - 1] - v[0];
+  return `<svg viewBox="0 0 ${W} ${H}" class="pspark" role="img" aria-label="몸무게 변화"><polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="var(--c-routine)" stroke-width="2.5" stroke-linejoin="round"/>${pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="var(--c-routine)"/>`).join('')}</svg>
+    <p class="muted hsmall">${md(ws[0].date)} ${v[0]}${unit} → ${md(ws[ws.length - 1].date)} <b>${v[v.length - 1]}${unit}</b> (${diff > 0 ? '+' : ''}${Math.round(diff * 100) / 100}${unit}) · 가장 가벼울 때 ${lo}${unit}, 무거울 때 ${hi}${unit}</p>`;
+}
+function vPets() {
+  const L = petList();
+  if (!L.length || petAdd) return `<h1>반려동물</h1><p class="sub">함께 사는 친구들의 기념일, 돌봄, 건강 기록을 한곳에.</p>${petForm(null)}`;
+  if (!petSel || !L.some(p => p.k === petSel)) petSel = L[0].k;
+  const P = L.find(p => p.k === petSel), sp = PSP[P.sp] || PSP.etc, A = petAge(P.birth), W = petAge(P.adopt), H = humanAge(P.sp, A);
+  const cards = L.map(p => { const sp2 = PSP[p.sp] || PSP.etc, a = petAnn(p)[0];
+    return `<button class="pcard${p.k === petSel ? ' on' : ''}" data-act="pet_sel" data-k="${esc(p.k)}"><span class="pav">${p.photo ? petImg(p.photo) : sp2[1]}</span><span><b>${esc(p.name)}</b><small>${esc(p.breed || sp2[0])}${p.birth ? ' · ' + ageTx(petAge(p.birth)) : ''}</small>${a ? `<small>${a.ic} ${a.dd === 0 ? '오늘!' : 'D-' + a.dd}</small>` : ''}</span></button>`; }).join('') + `<button class="pcard add" data-act="pet_new">＋ 추가</button>`;
+  const ann = petAnn(P);
+  const head = `<section class="card phero"><div class="pbig">${P.photo ? petImg(P.photo) : `<span>${sp[1]}</span>`}<label class="btn sm pphoto">사진${P.photo ? ' 바꾸기' : ' 넣기'}<input type="file" id="petPP" accept="image/*" hidden></label></div>
+    <div class="pinfo"><h2>${sp[1]} ${esc(P.name)}</h2><p class="muted">${esc([sp[0], P.breed, P.sex].filter(Boolean).join(' · '))}</p>
+    <ul class="pfacts">${A ? `<li>🎂 ${md(P.birth).split(' ')[0].replace('.', '월 ') + '일'} 생 · <b>${ageTx(A)}</b>${H ? ` <small>(사람 나이로 약 ${H}살)</small>` : ''}</li>` : ''}${W ? `<li>🏡 ${P.adopt.slice(0, 4)}년 ${+P.adopt.slice(5, 7)}월 ${+P.adopt.slice(8)}일에 우리 집에 · 함께한 지 <b>${durTx(W)}</b> <small>(${W.d.toLocaleString('ko-KR')}일째)</small></li>` : ''}
+    ${ann.map(a => `<li>${a.ic} 다음 ${a.nm}: ${+a.date.slice(5, 7)}월 ${+a.date.slice(8)}일 <b>${a.label}</b> · ${a.dd === 0 ? '<b>오늘!</b>' : 'D-' + a.dd}</li>`).join('')}</ul>
+    ${P.note ? `<p class="hsmall">${esc(P.note)}</p>` : ''}<div class="row2"><button class="btn sm" data-act="pet_edit">정보 고치기</button></div></div></section>`;
+  const tabs = [['care', '돌봄'], ['log', '기록'], ['health', '건강·몸무게'], ['album', '앨범'], ['tip', '나이별·돌봄 팁'], ['ai', '🩺 AI 상담']];
+  const body = { care: petCareV, log: petLogV, health: petHealthV, album: petAlbumV, tip: petTipV, ai: petAiV }[petTab] || petCareV;
+  return `<h1>반려동물</h1><div class="pcards">${cards}</div>${petEdit ? petForm(P) : head}<div class="pills">${tabs.map(([k, n]) => `<button data-act="pet_tab" data-k="${k}" aria-pressed="${petTab === k}">${n}</button>`).join('')}</div>${body(P)}`;
+}
+function petForm(P) {
+  const v = P || {}, sp = v.sp || 'cat';
+  return `<section class="card"><h2>${P ? esc(P.name) + ' 정보 고치기' : '🐾 반려동물 추가'}</h2>
+    <div class="row2"><input type="text" id="pfN" value="${esc(v.name || '')}" placeholder="이름" aria-label="이름"><select id="pfS" aria-label="종류">${Object.entries(PSP).map(([k, [n, e]]) => `<option value="${k}"${k === sp ? ' selected' : ''}>${e} ${n}</option>`).join('')}</select></div>
+    <div class="row2" style="margin-top:6px"><input type="text" id="pfB" value="${esc(v.breed || '')}" placeholder="품종 (예: 먼치킨, 페닌슐라쿠터)" aria-label="품종"><select id="pfX" aria-label="성별"><option value="">성별</option>${['남아', '여아', '중성화 남아', '중성화 여아', '모름'].map(x => `<option${v.sex === x ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+    <div class="row2" style="margin-top:6px"><label class="hfl" style="flex:1"><span>태어난 날 (모르면 비워 두기)</span><input type="date" id="pfD" value="${esc(v.birth || '')}"></label><label class="hfl" style="flex:1"><span>우리 집에 온 날</span><input type="date" id="pfA" value="${esc(v.adopt || '')}"></label></div>
+    <textarea id="pfM" rows="2" placeholder="메모 (성격, 좋아하는 것, 다니는 병원, 사료 이름 등)" aria-label="메모" style="margin-top:6px">${esc(v.note || '')}</textarea>
+    ${P ? '' : '<label class="muted hsmall" style="display:block;margin-top:6px"><input type="checkbox" id="pfC" checked> 종류에 맞는 돌봄 일정(발톱·백신·물갈이 등) 추천해서 넣기</label>'}
+    <div class="row2" style="margin-top:8px"><button class="btn pri" data-act="pet_save" data-k="${P ? esc(P.k) : ''}">저장</button>${P || petList().length ? `<button class="btn" data-act="pet_cancel">취소</button>` : ''}${P ? `<button class="btn sm del" data-act="pet_del" data-k="${esc(P.k)}" style="margin-left:auto">이 친구 지우기</button>` : ''}</div></section>`;
+}
+function petCareV(P) {
+  const cs = petCares(P.k).sort((a, b) => (a.off ? 1 : 0) - (b.off ? 1 : 0) || petDueDD(a) - petDueDD(b));
+  const st = c => { const dd = petDueDD(c); return c.off ? '<small class="muted">쉬는 중</small>' : !c.last ? '<small class="muted">처음 한 날 "했어요"를 누르면 시작됩니다</small>' : dd < 0 ? `<small class="pbad">${-dd}일 지남</small>` : dd === 0 ? '<small class="pbad">오늘</small>' : `<small class="muted">${dd}일 뒤 (${md(petDue(c))})</small>`; };
+  return `<div class="grid"><section class="card"><h2>돌봄 일정</h2><p class="muted hsmall">"했어요"를 누르면 다음 날짜가 자동으로 정해지고, 때가 되면 홈 화면에 알려 드려요. 최근에 한 날을 알면 ⋯ 를 눌러 마지막 한 날을 적어 두세요.</p>
+    ${cs.length ? `<ul class="pcare">${cs.map(c => `<li class="${!c.off && petDueDD(c) <= 0 ? 'due' : ''}"><span class="pci">${c.icon || '•'}</span><span class="tx"><b>${esc(c.title)}</b><small>${c.every}일마다${c.last ? ' · 마지막 ' + md(c.last) : ' · 아직 기록 없음'}</small>${st(c)}</span>${c.off ? '' : `<button class="btn sm${petDueDD(c) <= 0 ? ' pri' : ''}" data-act="pet_done" data-k="${esc(c.k)}">했어요</button>`}<button class="btn sm" data-act="pet_cedit" data-k="${esc(c.k)}" aria-label="고치기">⋯</button></li>`).join('')}</ul>` : `<p class="muted">아직 돌봄 일정이 없습니다.</p><button class="btn" data-act="pet_preset">${(PSP[P.sp] || PSP.etc)[0]} 추천 돌봄 넣기</button>`}
+    <h3 style="margin-top:14px">돌봄 추가</h3><div class="row2"><input type="text" id="pcT" placeholder="예: 영양제, 귀 청소" aria-label="돌봄 이름"><input type="number" id="pcE" placeholder="며칠마다" inputmode="numeric" aria-label="며칠마다" style="max-width:110px"><button class="btn sm" data-act="pet_cadd">추가</button></div>
+    ${cs.length ? `<button class="btn sm" data-act="pet_preset" style="margin-top:8px">빠진 추천 돌봄 더 넣기</button>` : ''}</section>
+    ${petAddLog(P, true)}</div>`;
+}
+function petAddLog(P, short) {
+  const u = (PSP[P.sp] || PSP.etc)[2];
+  return `<section class="card"><h2>오늘 기록하기</h2>
+    <div class="row2"><input type="date" id="plD" value="${today()}" aria-label="날짜"><select id="plT" aria-label="종류">${Object.entries(PTYPE).filter(([k]) => k !== 'care').map(([k, [e, n]]) => `<option value="${k}">${e} ${n}</option>`).join('')}</select></div>
+    <div class="row2" style="margin-top:6px"><input type="text" id="plX" placeholder="내용 (예: 종합백신 3차, 사료 바꿈, 오늘 장난감에 푹 빠짐)" aria-label="내용"><input type="text" id="plW" inputmode="decimal" placeholder="몸무게 ${u}" aria-label="몸무게" style="max-width:110px"></div>
+    <div class="row2" style="margin-top:6px;flex-wrap:wrap"><label class="btn sm">📷 사진<input type="file" id="petPh" accept="image/*" multiple hidden></label>${petPend.map(id => `<span class="ph">${petImg(id)}<button class="x" data-act="pet_unpend" data-k="${esc(id)}" aria-label="빼기">×</button></span>`).join('')}</div>
+    <button class="btn pri" data-act="pet_log" style="margin-top:8px">기록하기</button>${short ? '' : ''}</section>`;
+}
+function petLogV(P) {
+  const ls = petLogs(P.k).filter(l => petLogF === 'all' || l.type === petLogF), u = (PSP[P.sp] || PSP.etc)[2];
+  return `<div class="grid">${petAddLog(P)}<section class="card"><h2>기록</h2><div class="pills">${[['all', '전체']].concat(Object.entries(PTYPE).map(([k, [e, n]]) => [k, e + ' ' + n])).map(([k, n]) => `<button data-act="pet_lf" data-k="${k}" aria-pressed="${petLogF === k}">${n}</button>`).join('')}</div>
+    ${ls.length ? `<ul class="plog">${ls.slice(0, 60).map(l => `<li><span class="pld">${md(l.date)}</span><span class="tx"><b>${(PTYPE[l.type] || PTYPE.daily)[0]} ${esc(l.text || (PTYPE[l.type] || PTYPE.daily)[1])}</b>${+l.w ? `<small>몸무게 ${l.w}${u}</small>` : ''}${(l.photos || []).length ? `<span class="pgal">${l.photos.map(id => petImg(id)).join('')}</span>` : ''}</span><button class="x" data-act="pet_ldel" data-k="${esc(l.k)}" aria-label="지우기">×</button></li>`).join('')}</ul>` : '<p class="muted">아직 기록이 없습니다.</p>'}</section></div>`;
+}
+function petHealthV(P) {
+  const u = (PSP[P.sp] || PSP.etc)[2], ls = petLogs(P.k);
+  const last = t => ls.find(l => l.type === t);
+  const box = (t, n) => { const l = last(t); return `<li><span>${PTYPE[t][0]} ${n}</span><b>${l ? md(l.date) : '기록 없음'}</b><small>${l ? esc(l.text || '') : ''}</small></li>`; };
+  return `<div class="grid"><section class="card"><h2>⚖️ 몸무게</h2>${petSpark(P.k, u)}
+    <div class="row2" style="margin-top:6px"><input type="text" id="pwW" inputmode="decimal" placeholder="오늘 몸무게 (${u})" aria-label="몸무게"><button class="btn sm pri" data-act="pet_w">적기</button></div></section>
+    <section class="card"><h2>🩺 최근 건강 기록</h2><ul class="phl">${box('vac', '예방접종')}${box('vet', '병원')}${box('med', '약·구충')}${box('groom', '목욕·미용')}</ul>
+    <p class="muted hsmall">병원에 갈 때 이 화면을 보여 주면 좋아요. 기록 탭에서 종류별로 모아 볼 수 있습니다.</p></section></div>`;
+}
+function petAlbumV(P) {
+  const ids = [P.photo, ...petLogs(P.k).flatMap(l => (l.photos || []))].filter(Boolean);
+  return `<section class="card"><h2>📷 ${esc(P.name)} 앨범 (${ids.length})</h2>${ids.length ? `<div class="palbum">${ids.map(id => petImg(id)).join('')}</div>` : '<p class="muted">기록하기에서 사진을 넣으면 여기에 모입니다.</p>'}</section>`;
+}
+
+/* 나이별 돌봄: 먹이 · 관리 · 건강 (to: 이 나이(살) 전까지) */
+const PSTAGE = {
+  cat: [
+    { to: 1, n: '아기 고양이 (1살 전)', food: ['키튼(아기 고양이) 사료를 하루 3~4번 나눠 주기', '6개월 뒤부터 하루 2~3번으로 줄이기', '물은 늘 깨끗하게'], care: ['장난감 놀이와 손길에 익숙해지게(사회화)', '발톱 깎기·양치·빗질을 어릴 때부터 연습', '5~6개월쯤 중성화 상담'], health: ['기초 예방접종 3번 + 광견병', '구충 시작', '몸무게가 꾸준히 느는지 매주 확인'] },
+    { to: 7, n: '어른 고양이 (1~6살)', food: ['성묘 사료로 바꾸고 하루 정해진 양을 2번에 나눠 주기', '간식은 하루 먹는 양의 10% 안으로', '습식을 섞으면 물 섭취에 좋아요'], care: ['하루 10~15분씩 2번 놀아 주기(체중·스트레스 관리)', '양치 이틀에 한 번 이상', '먼치킨은 계단·디딤대로 점프 줄여 주기'], health: ['1년에 한 번 건강검진 + 추가 접종', '한 달에 한 번 몸무게 재기(늘거나 줄면 상담)', '외부·내부 기생충 예방 꾸준히'] },
+    { to: 11, n: '중년 고양이 (7~10살)', food: ['7살 무렵 시니어 사료로 천천히 바꾸기 상담', '살이 찌기 쉬우니 양 조절', '물을 더 마시게 습식·급수기 활용'], care: ['놀이는 짧게 자주', '관절이 굳지 않게 가벼운 운동', '먼치킨은 관절 영양제 상담'], health: ['6개월~1년마다 검진 + <b>피검사(콩팥·갑상선)</b>', '치석·잇몸 검사', '물 많이 마심·소변 늘어남은 콩팥 신호일 수 있어요'] },
+    { to: 15, n: '노령 고양이 (11~14살)', food: ['소화 잘되는 시니어·습식 위주', '조금씩 자주', '밥 양이 줄면 바로 상담'], care: ['낮은 화장실·푹신한 잠자리', '빗질을 자주(스스로 그루밍이 줄어요)', '추위 막아 주기'], health: ['<b>6개월마다 검진</b>(피검사·소변·혈압)', '몸무게를 2주에 한 번', '걸음걸이·점프 줄어듦은 관절 통증 신호'] },
+    { to: 99, n: '초고령 고양이 (15살~)', food: ['좋아하는 습식으로 입맛 지키기', '물·영양 보충'], care: ['편하게 오갈 수 있게 집 꾸미기', '스트레스 줄이기'], health: ['3~6개월마다 검진', '작은 변화도 기록해 두고 상담'] }],
+  dog: [
+    { to: 1, n: '강아지 (1살 전)', food: ['퍼피 사료 하루 3~4번'], care: ['사회화·배변 훈련', '산책 연습'], health: ['기초 접종·광견병', '심장사상충 예방 시작'] },
+    { to: 7, n: '어른 개 (1~6살)', food: ['성견 사료 하루 2번, 정해진 양'], care: ['날마다 산책', '양치'], health: ['1년에 한 번 검진·추가 접종', '심장사상충 매달'] },
+    { to: 99, n: '노령견 (7살~)', food: ['시니어 사료 상담', '양 조절'], care: ['짧고 자주 산책', '미끄럼 방지'], health: ['6개월마다 검진·피검사', '관절·치아 살피기'] }],
+  turtle: [
+    { to: 1, n: '아기 거북 (1살 전)', food: ['<b>하루 한 번</b>, 5분 안에 먹을 만큼', '거북 사료 + 잎채소, 단백질 비중 높게', '칼슘(갑오징어뼈) 함께'], care: ['물 온도 26~28도로 따뜻하게', 'UVB와 일광욕 자리 꼭', '물이 금방 더러워지니 자주 갈기'], health: ['등껍질이 말랑하면 칼슘·UVB 부족 신호', '눈이 붓거나 안 먹으면 바로 상담'] },
+    { to: 5, n: '어린 거북 (1~4살)', food: ['<b>이틀에 한 번</b> 사료', '잎채소·물풀은 날마다 넣어 두기(채식 비중을 점점 늘리기)'], care: ['크는 만큼 수조 넓히기', '여과기 성능 올리기', '일광욕 자리 30~35도'], health: ['한 달에 한 번 몸무게·등껍질 길이 재기', '등껍질 벗겨짐·흰 반점 살피기'] },
+    { to: 999, n: '어른 거북 (5살~)', food: ['사료는 <b>일주일에 2~3번</b> 조금만', '<b>잎채소·물풀 위주(채식)</b>: 상추·청경채·케일·물배추 등', '칼슘은 늘 넣어 두기'], care: ['넓은 수조와 강한 여과기', 'UVB 램프 6개월마다 교체', '암컷은 무정란을 낳을 수 있어 흙·모래 산란 자리가 있으면 좋아요'], health: ['1년에 한 번 파충류 진료 병원 검진', '두 달에 한 번 몸무게 기록(줄면 상담)', '안 먹음·한쪽으로 기울어 뜸·콧물은 바로 상담'] }],
+  etc: []
+};
+function petStage(P) {
+  const st = PSTAGE[P.sp] || []; if (!st.length) return null;
+  const A = petAge(P.birth) || petAge(P.adopt); if (!A) return null;
+  const y = A.y + A.m / 12, i = st.findIndex(x => y < x.to);
+  return { i, cur: st[i], next: st[i + 1], all: st, y, guess: !P.birth };
+}
+function petStageV(P) {
+  const S0 = petStage(P); if (!S0) return '';
+  const blk = (x, on) => `<div class="pstg${on ? ' on' : ''}"><h3>${on ? '📍 ' : ''}${x.n}</h3><div class="pstc"><div><b>🍽 먹이</b><ul>${x.food.map(t => `<li>${t}</li>`).join('')}</ul></div><div><b>🏠 관리</b><ul>${x.care.map(t => `<li>${t}</li>`).join('')}</ul></div><div><b>🩺 건강</b><ul>${x.health.map(t => `<li>${t}</li>`).join('')}</ul></div></div></div>`;
+  const nx = S0.next, left = nx ? Math.max(0, Math.ceil((S0.cur.to - S0.y) * 12)) : 0;
+  return `<section class="card" style="grid-column:1/-1"><h2>📅 나이별 돌봄 — 지금 ${esc(P.name)}는 <b>${S0.cur.n}</b></h2>
+    ${S0.guess ? '<p class="muted hsmall">태어난 날을 몰라 우리 집에 온 날로 셈했어요. 실제 나이는 더 많을 수 있어요.</p>' : ''}
+    ${blk(S0.cur, true)}
+    ${nx ? `<p class="muted hsmall">약 ${left >= 12 ? Math.round(left / 12) + '년' : left + '개월'} 뒤부터는 <b>${nx.n}</b> 단계예요.</p><details><summary class="muted">다음 단계 미리 보기</summary>${blk(nx)}</details>` : ''}
+    <details><summary class="muted">모든 나이 단계 보기</summary>${S0.all.map((x, i) => blk(x, i === S0.i)).join('')}</details></section>`;
+}
+
+/* 🩺 AI 상담: 증상(+사진)을 적으면 아이 정보와 최근 기록을 함께 Claude에게 묻기 */
+const PEMG = {
+  cat: ['소변을 못 보거나 화장실을 계속 들락거림 (특히 수컷)', '입을 벌리고 숨을 쉼·숨이 가쁨', '24시간 넘게 아무것도 안 먹음', '하루에 여러 번 토함·피가 섞인 토나 변', '뒷다리를 끌거나 갑자기 못 걸음', '경련·쓰러짐'],
+  dog: ['숨이 가쁨·잇몸이 하얗거나 파람', '배가 부풀고 헛구역질', '경련·쓰러짐', '피가 섞인 토나 변'],
+  turtle: ['입을 벌리고 숨을 쉼·코에서 거품', '물에서 한쪽으로 기울어 뜸', '눈이 부어 못 뜸', '등껍질이 말랑하거나 피·고름', '2주 넘게 전혀 안 먹음(겨울철 제외 상담)'],
+  etc: ['숨쉬기 힘들어함', '전혀 먹지 않음', '피가 보임']
+};
+const petQs = pk => Object.entries(S.pets || {}).filter(([k, v]) => k.startsWith('q_') && v.pid === pk).map(([k, v]) => ({ k, ...v })).sort((a, b) => (b.at || 0) - (a.at || 0));
+function mdLite(t) {
+  const inl = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  const L = []; let cur = null;
+  for (const raw of String(t || '').split('\n')) {
+    const l = raw.trimEnd(), m = l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)$/), h = l.match(/^#{1,4}\s+(.*)$/);
+    const tag = m ? (/^\s*\d/.test(l) ? 'ol' : 'ul') : null;
+    if (tag) { if (!cur || cur.t !== tag) { cur = { t: tag, it: [] }; L.push(cur); } cur.it.push(inl(m[1])); continue; }
+    cur = null;
+    if (h) L.push(`<h3>${inl(h[1])}</h3>`); else if (l.trim() && !/^-{3,}$/.test(l.trim())) L.push(`<p>${inl(l)}</p>`);
+  }
+  return L.map(x => typeof x === 'string' ? x : `<${x.t}>${x.it.map(i => `<li>${i}</li>`).join('')}</${x.t}>`).join('');
+}
+function petProfileTx(P) {
+  const sp = (PSP[P.sp] || PSP.etc)[0], A = petAge(P.birth), G = petAge(P.adopt), u = (PSP[P.sp] || PSP.etc)[2];
+  const ws = petLogs(P.k).filter(l => +l.w > 0).slice(0, 6).map(l => `${l.date} ${l.w}${u}`);
+  const lg = petLogs(P.k).filter(l => l.text).slice(0, 12).map(l => `${l.date} [${(PTYPE[l.type] || PTYPE.daily)[1]}] ${l.text}`);
+  const cs = petCares(P.k).filter(c => c.last).map(c => `${c.title}: 마지막 ${c.last}`);
+  const st = petStage(P);
+  return [`- 종류: ${sp}${P.breed ? ' / 품종: ' + P.breed : ''}`, `- 성별: ${P.sex || '모름'}`,
+    `- 나이: ${A ? ageTx(A) + ` (생일 ${P.birth})` : '태어난 날 모름' + (G ? `, 우리 집에 온 지 ${durTx(G)} (${P.adopt})` : '')}`,
+    st ? `- 나이 단계: ${st.cur.n}` : '', P.note ? `- 메모: ${P.note}` : '',
+    ws.length ? `- 최근 몸무게: ${ws.join(', ')}` : '', cs.length ? `- 돌봄 기록: ${cs.join(' / ')}` : '',
+    lg.length ? `- 최근 기록:\n${lg.map(x => '  ' + x).join('\n')}` : ''].filter(Boolean).join('\n');
+}
+async function petAsk() {
+  const P = S.pets[petSel] && { k: petSel, ...S.pets[petSel] }, q = val('paQ');
+  if (!P) return; if (!q && !petAiPh.length) { $('paQ') && $('paQ').focus(); return; }
+  const key = localStorage.getItem('myportal-ak');
+  if (!key) { toast('더보기 → Claude 연결에 API 키를 먼저 넣어 주세요'); return; }
+  petAiQ = q; const withLog = !$('paL') || $('paL').checked;
+  const prof = withLog ? petProfileTx(P) : petProfileTx({ ...P, k: '__none__' });
+  const sys = `너는 반려동물을 오래 진료해 본 수의사처럼, 초보 보호자를 따뜻하고 쉽게 돕는 상담사야. 한국어로, 어려운 의학 용어는 쉬운 말로 풀어서 답해.
+진단을 내리는 것이 아니라 보호자가 무엇을 살피고 언제 병원에 가야 하는지 판단하도록 돕는 것이 목적이야. 사진이 있으면 사진에서 보이는 것을 먼저 짧게 말해 줘.
+아래 형식으로 답해:
+## 🚦 지금 판단
+🔴 바로 병원(오늘 안) / 🟡 1~2일 지켜보며 병원 예약 / 🟢 집에서 돌보며 지켜보기 중 하나를 골라 첫 줄에 쓰고, 이유를 한두 문장으로.
+## 🔍 생각해 볼 수 있는 원인
+가능성이 높은 순서로 2~4가지, 각각 한 줄 설명.
+## 🏠 집에서 해 줄 것
+## ⚠️ 이러면 바로 병원에 가세요
+## 🩺 병원에 갈 때 챙길 것·물어볼 것
+## ❓ 더 알려 주시면 좋은 것
+정보가 부족하면 보호자에게 확인할 질문을 2~3개 적어 줘.
+이 동물의 종·품종·나이 특성(예: 먼치킨의 관절, 고양이 수컷의 요로 막힘, 수생 거북의 UVB·칼슘·수질)을 꼭 고려해.`;
+  const content = [];
+  for (const id of petAiPh) { await photoLoad(id); const d = PH[id]; if (/^data:image\/(\w+);base64,/.test(d || '')) content.push({ type: 'image', source: { type: 'base64', media_type: d.slice(5, d.indexOf(';')), data: d.slice(d.indexOf(',') + 1) } }); }
+  content.push({ type: 'text', text: `[우리 아이 정보]\n이름: ${P.name}\n${prof}\n\n[오늘 날짜] ${today()}\n\n[보호자가 적은 증상·질문]\n${q || '(사진을 봐 주세요)'}` });
+  pdfBusy = `Claude가 ${P.name}의 상태를 살펴보는 중… (30초~1분)`; render();
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: 'claude-opus-5-5', max_tokens: 16000, fallbacks: 'default', system: sys, messages: [{ role: 'user', content }] })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
+    if (j.stop_reason === 'refusal') throw new Error('Claude가 이 질문에 답하지 않았습니다');
+    const a = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n').trim();
+    if (!a) throw new Error('답이 비어 있습니다');
+    const lv = /🔴/.test(a.split('\n').slice(0, 4).join('')) ? 'r' : /🟡/.test(a.split('\n').slice(0, 4).join('')) ? 'y' : /🟢/.test(a.split('\n').slice(0, 4).join('')) ? 'g' : '';
+    put('pets', 'q_' + uid(), { pid: P.k, date: today(), q, a, lv, photos: petAiPh.slice(), at: Date.now() });
+    petAiPh = []; petAiQ = ''; toast('답을 받았습니다');
+  } catch (e) { toast('Claude 연결 실패: ' + e.message); }
+  pdfBusy = ''; render();
+}
+function petAiV(P) {
+  const hasKey = !!localStorage.getItem('myportal-ak'), qs = petQs(P.k), em = PEMG[P.sp] || PEMG.etc;
+  const LV = { r: '🔴 바로 병원', y: '🟡 지켜보며 예약', g: '🟢 집에서 돌봄' };
+  const one = (x, open) => `<details class="pqa"${open ? ' open' : ''}><summary><b>${md(x.date)}</b> ${x.lv ? `<span class="plv ${x.lv}">${LV[x.lv]}</span> ` : ''}${esc((x.q || '사진 상담').slice(0, 40))}${(x.q || '').length > 40 ? '…' : ''}</summary>
+    ${x.q ? `<p class="pqq">${md2(x.q)}</p>` : ''}${(x.photos || []).length ? `<span class="pgal">${x.photos.map(id => petImg(id)).join('')}</span>` : ''}
+    <div class="pans">${mdLite(x.a)}</div><div class="row2"><button class="btn sm" data-act="pet_qcopy" data-k="${esc(x.k)}">📋 복사 (병원에 보여 주기)</button><button class="btn sm" data-act="pet_qlog" data-k="${esc(x.k)}">📝 건강 기록에 남기기</button><button class="btn sm del" data-act="pet_qdel" data-k="${esc(x.k)}" style="margin-left:auto">지우기</button></div></details>`;
+  return `<div class="grid"><section class="card"><h2>🩺 ${esc(P.name)} 증상 AI에게 묻기</h2>
+    ${hasKey ? '' : '<p class="pbad hsmall">먼저 <b>더보기 → Claude 연결</b>에 API 키를 넣어 주세요.</p>'}
+    <p class="muted hsmall">언제부터, 얼마나 자주, 먹는 것·화장실·기운은 어떤지 적어 주면 더 정확해요. ${esc(P.name)}의 종류·품종·나이·성별·몸무게·최근 기록은 자동으로 함께 보냅니다.</p>
+    <textarea id="paQ" rows="5" placeholder="예: 어제 저녁부터 밥을 반만 먹고, 오늘 아침에 노란 물을 한 번 토했어요. 화장실은 평소처럼 갔고 기운은 조금 없어 보여요." aria-label="증상">${esc(petAiQ)}</textarea>
+    <div class="row2" style="margin-top:6px;flex-wrap:wrap"><label class="btn sm">📷 사진 붙이기 (4장까지)<input type="file" id="petAiF" accept="image/*" multiple hidden></label>${petAiPh.map(id => `<span class="ph">${petImg(id)}<button class="x" data-act="pet_aiun" data-k="${esc(id)}" aria-label="빼기">×</button></span>`).join('')}</div>
+    <label class="muted hsmall" style="display:block;margin-top:6px"><input type="checkbox" id="paL" checked> 몸무게·최근 기록도 함께 보내기</label>
+    <button class="btn pri" data-act="pet_ask" style="margin-top:8px"${hasKey ? '' : ' disabled'}>Claude에게 물어보기</button>
+    <p class="muted hsmall" style="margin-top:8px">AI 답은 참고용이에요. 진단과 치료는 꼭 동물병원에서 받아 주세요.</p></section>
+    <section class="card"><h2>🚨 이럴 땐 묻지 말고 바로 병원</h2><ul class="pemg">${em.map(x => `<li>${x}</li>`).join('')}</ul><p class="muted hsmall">밤이나 휴일에는 가까운 24시 동물병원을 미리 알아 두세요.${P.sp === 'turtle' ? ' 거북은 <b>파충류(특수동물) 진료</b>를 하는 병원이어야 해요.' : ''}</p></section>
+    <section class="card" style="grid-column:1/-1"><h2>상담 기록 ${qs.length ? `<small class="muted">${qs.length}건</small>` : ''}</h2>${qs.length ? qs.map((x, i) => one(x, i === 0)).join('') : '<p class="muted">아직 상담한 기록이 없습니다.</p>'}</section></div>`;
+}
+function petTipV(P) {
+  const t = (PTIPS[P.sp] || []).slice(), mk = /먼치킨|munchkin/i.test(P.breed || ''), ck = /쿠터|슈터|cooter/i.test(P.breed || '');
+  return `<div class="grid">${petStageV(P)}${ck ? `<section class="card"><h2>🐢 페닌슐라쿠터 돌봄</h2><ul class="hrules">${PTIPS.cooter.map(x => `<li>${x}</li>`).join('')}</ul></section>` : ''}${mk ? `<section class="card"><h2>🐾 먼치킨 돌봄</h2><ul class="hrules">${PTIPS.munchkin.map(x => `<li>${x}</li>`).join('')}</ul></section>` : ''}
+    <section class="card"><h2>${(PSP[P.sp] || PSP.etc)[1]} ${(PSP[P.sp] || PSP.etc)[0]} 돌봄 팁</h2>${t.length ? `<ul class="hrules">${t.map(x => `<li>${x}</li>`).join('')}</ul>` : '<p class="muted">메모에 돌봄 방법을 적어 두세요.</p>'}
+    <p class="muted hsmall">일반적인 안내입니다. 아프거나 이상하면 동물병원 수의사와 상의하세요.</p></section></div>`;
+}
+const pnum = id => { const v = String(val(id)).replace(/[^0-9.]/g, ''); return v ? Math.round(parseFloat(v) * 100) / 100 : 0; };
+async function petAction(a, id, k, b) {
+  switch (a) {
+    case 'pet_sel': petSel = k; petEdit = false; petPend = []; render(); return true;
+    case 'pet_tab': petTab = k; render(); return true;
+    case 'pet_lf': petLogF = k; render(); return true;
+    case 'pet_new': petAdd = true; petEdit = false; render(); return true;
+    case 'pet_edit': petEdit = true; render(); return true;
+    case 'pet_cancel': petAdd = false; petEdit = false; render(); return true;
+    case 'pet_save': {
+      const n = val('pfN'); if (!n) { $('pfN').focus(); return true; }
+      const d = { name: n, sp: val('pfS') || 'cat', breed: val('pfB'), sex: val('pfX'), birth: val('pfD'), adopt: val('pfA'), note: val('pfM') };
+      if (k) { put('pets', k, { ...S.pets[k], ...d }); petEdit = false; toast('저장했습니다'); return true; }
+      const pk = 'p_' + uid(), pre = $('pfC') && $('pfC').checked;
+      put('pets', pk, { ...d, order: petList().length, at: Date.now() });
+      if (pre) (PCARE[d.sp] || []).forEach(([ic, t, e]) => put('pets', 'c_' + uid(), { pid: pk, icon: ic, title: t, every: e, last: '', at: Date.now() }));
+      petSel = pk; petAdd = false; petTab = 'care'; toast(n + ' 추가했습니다 🐾'); render(); return true; }
+    case 'pet_del': { const P = S.pets[k]; if (!P || !confirm(P.name + '의 정보와 기록을 모두 지울까요?')) return true;
+      Object.entries(S.pets).filter(([x, v]) => x === k || v.pid === k).forEach(([x, v]) => { (v.photos || []).forEach(photoDel); if (v.photo) photoDel(v.photo); del('pets', x); });
+      petSel = null; petEdit = false; toast('지웠습니다'); return true; }
+    case 'pet_preset': { const P = S.pets[petSel], have = new Set(petCares(petSel).map(c => c.title)); let n = 0;
+      (PCARE[P.sp] || []).forEach(([ic, t, e]) => { if (!have.has(t)) { put('pets', 'c_' + uid(), { pid: petSel, icon: ic, title: t, every: e, last: '', at: Date.now() }); n++; } });
+      toast(n ? n + '가지를 넣었습니다' : '추천 돌봄이 모두 들어 있습니다'); return true; }
+    case 'pet_cadd': { const t = val('pcT'), e = Math.max(1, Math.round(pnum('pcE'))); if (!t) { $('pcT').focus(); return true; } if (!pnum('pcE')) { $('pcE').focus(); return true; }
+      put('pets', 'c_' + uid(), { pid: petSel, icon: '📌', title: t, every: e, last: '', at: Date.now() }); toast('돌봄을 추가했습니다'); return true; }
+    case 'pet_done': { const c = S.pets[k], prev = c.last; put('pets', k, { ...c, last: today() }); const lk = 'l_' + uid();
+      put('pets', lk, { pid: c.pid, date: today(), type: 'care', text: c.title, at: Date.now() });
+      toast(`${c.title} 했어요 · 다음은 ${md(addDays(today(), c.every))}`, () => { put('pets', k, { ...c, last: prev }); del('pets', lk); }); return true; }
+    case 'pet_cedit': { const c = S.pets[k], e = prompt(`"${c.title}" 며칠마다 할까요?\n(0을 넣으면 잠시 쉬기, 비우면 지우기)`, c.off ? 0 : c.every); if (e === null) return true;
+      if (e.trim() === '') { if (confirm('이 돌봄을 지울까요?')) del('pets', k); return true; }
+      const n = Math.round(+e); if (isNaN(n)) return true;
+      const l = prompt('마지막으로 한 날 (예: 2026-12-01, 비우면 그대로)', c.last || ''); 
+      put('pets', k, { ...c, every: n > 0 ? n : c.every, off: n <= 0, last: l && /^\d{4}-\d{2}-\d{2}$/.test(l.trim()) ? l.trim() : c.last }); return true; }
+    case 'pet_log': { const t = val('plT') || 'daily', x = val('plX'), w = pnum('plW'); if (!x && !w && !petPend.length) { $('plX').focus(); return true; }
+      put('pets', 'l_' + uid(), { pid: petSel, date: val('plD') || today(), type: w && t === 'daily' && !x ? 'weight' : t, text: x, w: w || 0, photos: petPend.slice(), at: Date.now() });
+      if (w && t !== 'weight' && t !== 'daily') {} petPend = []; toast('기록했습니다'); return true; }
+    case 'pet_w': { const w = pnum('pwW'); if (!w) { $('pwW').focus(); return true; } put('pets', 'l_' + uid(), { pid: petSel, date: today(), type: 'weight', text: '', w, at: Date.now() }); toast('몸무게를 적었습니다'); return true; }
+    case 'pet_ldel': { const l = S.pets[k]; if (!confirm('이 기록을 지울까요?')) return true; (l.photos || []).forEach(photoDel); del('pets', k); return true; }
+    case 'pet_ask': petAsk(); return true;
+    case 'pet_aiun': photoDel(k); petAiPh = petAiPh.filter(x => x !== k); petAiQ = val('paQ'); render(); return true;
+    case 'pet_qcopy': { const x = S.pets[k], P = S.pets[x.pid] || {}; copy(`[${P.name || ''} 증상 상담 ${x.date}]\n${x.q || ''}\n\n${x.a}`); return true; }
+    case 'pet_qlog': { const x = S.pets[k]; put('pets', 'l_' + uid(), { pid: x.pid, date: x.date, type: 'vet', text: '증상: ' + (x.q || '사진 상담').slice(0, 80) + (x.lv ? ' → ' + { r: '바로 병원 권함', y: '지켜보며 병원 예약', g: '집에서 돌봄' }[x.lv] : ''), w: 0, photos: [], at: Date.now() }); toast('기록 탭에 남겼습니다'); return true; }
+    case 'pet_qdel': { const x = S.pets[k]; if (!confirm('이 상담 기록을 지울까요?')) return true; (x.photos || []).forEach(photoDel); del('pets', k); return true; }
+    case 'pet_unpend': photoDel(k); petPend = petPend.filter(x => x !== k); render(); return true;
+  }
+  return false;
+}
+document.addEventListener('change', async e => {
+  const id = e.target.id; if ((id !== 'petPh' && id !== 'petPP' && id !== 'petAiF') || !e.target.files.length) return;
+  if (id === 'petAiF') petAiQ = val('paQ');
+  try {
+    toast('사진을 줄이는 중…');
+    for (const f of [...e.target.files].slice(0, 6)) {
+      const pid = await photoSave(await shrink(f), false);
+      if (id === 'petPP') { const P = S.pets[petSel], old = P.photo; put('pets', petSel, { ...P, photo: pid }); if (old) photoDel(old); break; }
+      if (id === 'petAiF') { petAiPh.push(pid); if (petAiPh.length >= 4) break; continue; }
+      petPend.push(pid);
+    }
+    toast('사진을 넣었습니다'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); render();
+  } catch (er) { toast('사진을 넣지 못했습니다: ' + (er.message || er)); }
+  e.target.value = '';
+});
+
 /* ───────── 동작 ───────── */
 const val = id => ($(id) ? $(id).value.trim() : '');
 document.addEventListener('click', async e => {
@@ -2294,6 +2614,7 @@ document.addEventListener('click', async e => {
   if (/^fam/.test(a) && await famAction(a, id, k, b)) return;
   if (/^wo/.test(a) && await woAction(a, k, b)) return;
   if (/^h_/.test(a) && await hAction(a, id, k, b)) return;
+  if (/^pet_/.test(a) && await petAction(a, id, k, b)) return;
   switch (a) {
     case 'login': login(); break;
     case 'logout': { const u = firebase.auth().currentUser; if (u && u.isAnonymous && !confirm('이름으로 들어온 경우, 로그아웃하면 다시 들어가기 요청을 하고 승인을 받아야 합니다. 로그아웃할까요?')) break; firebase.auth().signOut(); break; }
