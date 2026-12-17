@@ -1796,7 +1796,7 @@ function hCheck(sl) {
       if (seen[p]) iss.push({ i, p, msg: '같은 날 두 가지를 맡음' }); seen[p] = 1;
       if (hu(P.excl).includes(p)) iss.push({ i, p, msg: '빼기로 한 분' });
       const st = (P.start || {})[p]; if (st && s.date < st) iss.push({ i, p, msg: hMD(st) + '부터 들어오기로 함' });
-      if (hVac(s.date) && hu(P.novac).includes(p)) iss.push({ i, p, msg: '방학 중에는 쉬기로 함' });
+      if (hVac(s.date) && hu(P.novac).includes(p) && [...hu(s.dish), s.tidy].includes(p)) iss.push({ i, p, msg: '방학 중 설거지·뒷정리는 쉬기로 함' });
     });
     [['ramen', [s.ramen]], ['ban', s.ban], ['dish', s.dish], ['tidy', [s.tidy]]].forEach(([r, a]) => hu(a).filter(Boolean).forEach(p => {
       if (!hu(P.excl).includes(p) && !hPool(s, r).includes(p)) iss.push({ i, p, msg: HROLE[r] + ' 명단에 없는 분', soft: true });
@@ -1977,7 +1977,7 @@ function vHRule() {
     <li>🧽 <b>설거지 2명 · 🧹 뒷정리 1명은 매주</b> 있습니다. 목사님·장로님·제직회·교사는 빼고, ${L(P.nodish)} 님도 설거지·뒷정리에서 뺍니다.</li>
     <li>🙋 청년은 설거지·뒷정리에 <b>한 주일에 한 명</b>(방학 때는 두 명까지), 몇 주씩 떨어뜨려 넣습니다.</li>
     <li>📅 같은 달에 <b>간단식과 식사조를 모두 맡지 않게</b>, 같은 날 두 가지를 맡지 않게 합니다.</li>
-    <li>🏫 방학(${esc(hVacR().map(([a, b]) => hMD(a) + '~' + hMD(b)).join(', '))}): ${L(P.novac)} 님은 쉬고, ${L(P.vacpref)} 님은 방학 위주로 섬깁니다.</li>
+    <li>🏫 방학(${esc(hVacR().map(([a, b]) => hMD(a) + '~' + hMD(b)).join(', '))}): ${L(P.novac)} 님은 설거지·뒷정리를 쉬고 식사조를 방학 위주로 맡고, ${L(P.vacpref)} 님은 방학 위주로 섬깁니다.</li>
     <li>⚖️ 1년 맡는 횟수를 고르게 나눴습니다. 바꿀 때도 아래 횟수를 보고 적게 맡은 분께 부탁하세요.</li></ul>
     <p class="${iss.filter(x => !x.soft).length ? 'hwarn' : 'hok'}">${iss.filter(x => !x.soft).length ? '⚠ 어긋난 자리 ' + iss.filter(x => !x.soft).length + '곳 — 당번 화면에서 빨간 이름을 확인하세요.' : '✅ 지금 편성표는 원칙에 모두 맞습니다.'}</p></section>
   <section class="card"><h2>사람별 횟수 (${hYear()}년)</h2><div class="htbl"><table><thead><tr><th>이름</th><th>간단식</th><th>식사조</th><th>설거지</th><th>뒷정리</th><th>합계</th><th>방학</th></tr></thead><tbody>
@@ -1992,7 +1992,7 @@ function vHRule() {
     ${fld('hpOther', '그 밖의 설거지 (남자 성도 등)', L(P.other))}
     ${fld('hpExcl', '빼는 분 (목사님·장로님·제직회·산모 등)', L(P.excl))}
     ${fld('hpNodish', '설거지·뒷정리만 빼는 분', L(P.nodish))}
-    ${fld('hpNovac', '방학 중 쉬는 분', L(P.novac))}
+    ${fld('hpNovac', '방학 중 설거지·뒷정리 쉬는 분 (식사조는 방학 위주)', L(P.novac))}
     ${fld('hpVacp', '방학 위주로 섬기는 분', L(P.vacpref))}
     ${fld('hpVac', '방학 기간', esc(vac), '한 줄에 하나씩: 2027-07-18~2027-08-22')}
     ${fld('hpStart', '시작 날짜', esc(st), '한 줄에 하나씩: 홍길동 2027-04-01')}
