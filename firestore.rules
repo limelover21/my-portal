@@ -69,6 +69,20 @@ service cloud.firestore {
         allow read: if isMember();
         allow write: if isAdmin();
       }
+      // 🐾 반려동물: 가족은 보고, "했어요"·기록·사진·상담 부탁을 하고, 자기가 쓴 것만 지웁니다
+      match /pets/{d} {
+        allow read: if isMember();
+        allow create: if isAdmin() || (isMember() && (d.matches('l_.*') || d.matches('q_.*'))
+          && request.resource.data.by == request.auth.uid);
+        allow update: if isAdmin() || (isMember() && d.matches('c_.*')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['last', 'byn', 'at']));
+        allow delete: if isAdmin() || (isMember() && resource.data.by == request.auth.uid);
+      }
+      match /pphotos/{d} {
+        allow read: if isMember();
+        allow create: if isMember() && request.resource.data.by == request.auth.uid;
+        allow delete: if isAdmin() || (isMember() && resource.data.by == request.auth.uid);
+      }
       // 💰 한나회 회계 장부: 회원은 보기, 관리자와 회계로 지정된 분만 적기
       match /dues/{d} {
         allow read: if isMember();
