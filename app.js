@@ -1248,7 +1248,7 @@ function vFam() {
   if (Fam.state !== 'ready') return member ? (famKindH() ? hWord(famGate()) : famGate()) : famSetup();
   const H = famIsH(), nReq = famReqs().filter(([, p]) => !p.answered).length;
   const tabs = H ? (Fam.admin ? [['hw', '숙제'], ['pray', '중보기도'], ['admin', '관리' + (Object.keys(Fam.joins).length || nReq ? ' ●' : '')]] : [['duty', '봉사'], ['hw', '숙제'], ['pray', '중보기도'], ['note', '공지'], ['acct', hIsTreas() ? '회계 ✏️' : '회계']])
-    : [['hw', '숙제'], ['show', '함께 보기'], ['talk', '주일 발표'], ['pray', '기도제목'], ['board', '현황']].concat(member ? [['pets', '🐾 반려동물']] : []).concat(Fam.admin ? [['admin', '관리' + (Object.keys(Fam.joins).length ? ' ●' : '')]] : []);
+    : [['hw', '숙제'], ['show', '함께 보기'], ['talk', '주일 발표'], ['pray', '기도제목'], ['board', '현황']].concat(Store.member ? [['pets', '🐾 반려동물']] : []).concat(Fam.admin ? [['admin', '관리' + (Object.keys(Fam.joins).length ? ' ●' : '')]] : []);
   if (!tabs.some(([k]) => k === famTab)) famTab = tabs[0][0];
   const acts = famMembers().filter(([m]) => famCanAct(m));
   const head = `<div class="hd" style="margin-bottom:4px"><h2 style="margin:0">${esc(Fam.doc.name)}</h2><span><a class="btn sm" href="guide.html" target="_blank" rel="noopener">사용 안내</a>${member ? ` <button class="btn sm" data-act="logout">로그아웃</button>` : ''}</span></div>
