@@ -773,9 +773,19 @@ const DAYS = ['주일', '월요일', '화요일', '수요일', '목요일', '금
 const DAYS_S = ['주일', '월', '화', '수', '목', '금', '토'];
 let faithTab = 'week', hwDay = null, hwShow = {}, pdfBusy = '', juboDraft = null;
 const weekStart = s => addDays(s, -parse(s).getDay());
-const curWeekId = () => { const ids = Object.keys(S.hw).concat(Object.keys(S.jubo)).filter(d => d <= today() && d > addDays(today(), -7)).sort(); return ids.pop() || weekStart(today()); };
-const HW = () => S.hw[curWeekId()];
-const JB = () => S.jubo[curWeekId()];
+/* 주일에 새 주보를 올리기 전까지는 지난 주 자료를 그대로 보여 줍니다 (주일 하루 여유) */
+const curWeekId = () => { const ids = Object.keys(S.hw).concat(Object.keys(S.jubo)).filter(d => d <= today() && d > addDays(today(), parse(today()).getDay() === 0 ? -8 : -7)).sort(); return ids.pop() || weekStart(today()); };
+/* 신앙 화면에서 지난 주를 골라 다시 볼 수 있습니다 (자료는 주마다 따로 남아 있어요) */
+let faithWk = null;
+const viewWeekId = () => route === 'faith' && faithWk && (S.hw[faithWk] || S.jubo[faithWk]) ? faithWk : curWeekId();
+const HW = () => S.hw[viewWeekId()];
+const JB = () => S.jubo[viewWeekId()];
+function faithWkBar() {
+  const cur = curWeekId(), ids = [...new Set(Object.keys(S.hw).concat(Object.keys(S.jubo)))].filter(d => d <= cur || d === cur).sort().reverse();
+  if (ids.length < 2 && !faithWk) return '';
+  const v = viewWeekId(), lab = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일 주${d === cur ? ' (이번 주)' : ''}`;
+  return `<div class="row2 fwk" style="margin:0 0 10px;align-items:center"><label class="muted hsmall" for="fWk">📅 지난 주 다시 보기</label><select id="fWk" aria-label="주 고르기">${ids.map(d => `<option value="${d}"${d === v ? ' selected' : ''}>${lab(d)}</option>`).join('')}</select>${v !== cur ? `<button class="btn sm" data-act="fwknow">이번 주로</button>` : ''}</div>${v !== cur ? `<p class="pbad hsmall" style="margin:0 0 10px">지난 주(${lab(v)}) 자료를 보고 있어요.</p>` : ''}`;
+}
 const dayIdx = s => DAYS.indexOf(s.replace(/\s/g, '')) >= 0 ? DAYS.indexOf(s.replace(/\s/g, '')) : DAYS_S.indexOf(s.replace(/요일|\s/g, ''));
 const todayHwDay = () => { const h = HW(); if (!h) return null; const d = DAYS[parse(today()).getDay()]; return h.days && h.days[d] ? d : null; };
 const hwDone = (h, d) => !!(h && h.done && h.done[d]);
@@ -929,7 +939,7 @@ function parseAnswers(txt) {
   const out = { days: {}, start: '', memory: '' };
   txt = String(txt || '').replace(/ /g, ' ');
   const dm = txt.match(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/); if (dm) out.start = `${dm[1]}-${pad(dm[2])}-${pad(dm[3])}`;
-  const ref = S.hw[out.start ? weekStart(out.start) : curWeekId()] || {};
+  const ref = S.hw[out.start ? weekStart(out.start) : viewWeekId()] || {};
   let cur = null, curD = '', q = null, last = 0, mem = false;
   const refQs = () => (((ref.days || {})[curD] || {}).qs || []).map(x => qNorm(x.q));
   const like = (a, b) => { if (!a || !b) return false; const k = Math.min(10, a.length, b.length); return k >= 4 && (a.includes(b.slice(0, k)) || b.includes(a.slice(0, k))); };
@@ -965,7 +975,7 @@ function parseAnswers(txt) {
   return Object.keys(out.days).length ? out : null;
 }
 function saveAnswers(a) {
-  const id = a.start ? weekStart(a.start) : curWeekId(), old = S.hw[id] || { date: id, days: {}, done: {}, mark: {} }, days = { ...(old.days || {}) };
+  const id = a.start ? weekStart(a.start) : viewWeekId(), old = S.hw[id] || { date: id, days: {}, done: {}, mark: {} }, days = { ...(old.days || {}) };
   let n = 0;
   for (const [d, v] of Object.entries(a.days)) {
     const o = days[d] || { range: v.range, qs: [] };
@@ -1032,7 +1042,7 @@ function vFaith() {
   const head = `<div class="pills">${tabs.map(([k, n]) => `<button data-act="ftab" data-k="${k}" aria-pressed="${faithTab === k}">${n}${k === 'hw' && td && !hwDone(h, td) ? ' <span class="dot" style="background:var(--sig)"></span>' : ''}</button>`).join('')}</div>`;
   const busy = pdfBusy ? `<div class="card" style="margin-bottom:16px"><b>${esc(pdfBusy)}</b></div>` : '';
   if (faithTab === 'fam' && !isMem()) famEnsure((S.settings.family || {}).id);
-  return head + busy + ({ week: fWeek, hw: fHw, qt: fQt, pray: fPray, home: fHome, fam: vFam }[faithTab] || fWeek)();
+  return head + busy + (/week|hw|home/.test(faithTab) && !isMem() && !juboDraft ? faithWkBar() : '') + ({ week: fWeek, hw: fHw, qt: fQt, pray: fPray, home: fHome, fam: vFam }[faithTab] || fWeek)();
 }
 function fWeek() {
   if (juboDraft) {
@@ -2651,6 +2661,7 @@ async function petAction(a, id, k, b) {
   }
   return false;
 }
+document.addEventListener('change', e => { if (e.target.id === 'fWk') { faithWk = e.target.value === curWeekId() ? null : e.target.value; e.target.blur(); render(); } });
 document.addEventListener('change', async e => {
   const id = e.target.id; if ((id !== 'petPh' && id !== 'petPP' && id !== 'petAiF') || !e.target.files.length) return;
   if (id === 'petAiF') petAiQ = val('paQ');
@@ -2757,6 +2768,7 @@ document.addEventListener('click', async e => {
       if (phs.length) toast('책을 지웠습니다'); else toast('책을 지웠습니다', () => { put('books', bid, o); rs.forEach(([r, v]) => put('reads', r, v)); }); break; }
     case 'fgo': faithTab = k; if (k === 'hw') hwDay = todayHwDay(); location.hash = '#faith'; render(); break;
     case 'ftab': faithTab = k; render(); break;
+    case 'fwknow': faithWk = null; render(); break;
     case 'hwday': hwDay = k; render(); break;
     case 'hwgo': faithTab = 'hw'; hwDay = k; render(); break;
     case 'hwshow': hwShow[k] = !hwShow[k]; render(); break;
