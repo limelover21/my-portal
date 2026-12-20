@@ -771,6 +771,7 @@ const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math
 /* ───────── 신앙: 주보 · 숙제 · 묵상 · 기도 · 가정기도회 ───────── */
 const DAYS = ['주일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
 const DAYS_S = ['주일', '월', '화', '수', '목', '금', '토'];
+const PMD = '오후문답', HDAYS = [...DAYS, PMD]; /* 주일 오후 설교 문답을 숙제처럼 보낼 때 쓰는 칸 */
 let faithTab = 'week', hwDay = null, hwShow = {}, pdfBusy = '', juboDraft = null;
 const weekStart = s => addDays(s, -parse(s).getDay());
 /* 주일에 새 주보를 올리기 전까지는 지난 주 자료를 그대로 보여 줍니다 (주일 하루 여유) */
@@ -949,8 +950,8 @@ function parseAnswers(txt) {
     if (!l) continue;
     const b = l.replace(/^[*\-•·▶▷►✔✅📌📖🔹🔸]+\s*/u, '').trim();
     if (/^(이번\s*주\s*)?암송/.test(b) && b.length < 30) { mem = true; cur = null; continue; }
-    const d = b.match(/^(주일|[월화수목금토]요일)\s*(?:[\(（]\s*([^)）]+)[\)）]|[:：\-–—]\s*(.+)|\s+(\S.*))?\s*$/);
-    if (d && b.length < 45 && !/[?？]/.test(b)) { mem = false; curD = d[1]; cur = out.days[curD] = { range: (d[2] || d[3] || d[4] || '').trim(), qs: [] }; q = null; last = 0; continue; }
+    const d = b.match(/^(주일|[월화수목금토]요일|오후\s?문답)\s*(?:[\(（]\s*([^)）]+)[\)）]|[:：\-–—]\s*(.+)|\s+(\S.*))?\s*$/);
+    if (d && b.length < 90 && !/[?？]/.test(b)) { mem = false; curD = /^오후/.test(d[1]) ? PMD : d[1]; cur = out.days[curD] = { range: (d[2] || d[3] || d[4] || '').trim(), qs: [] }; q = null; last = 0; continue; }
     if (mem) { out.memory += (out.memory ? ' ' : '') + b; continue; }
     if (!cur) continue;
     const R = refQs();
@@ -993,11 +994,12 @@ const FORMAT = `항상 아래 형식으로 답변해 줘.
 4. 개역개정 성경 구절 전문(원문)을 빠짐없이 수록 — 구절마다 "* 책이름 장:절 \"본문\"" 한 줄씩`;
 function hwPrompt(which) {
   const h = HW(); if (!h) return '';
-  const ds = DAYS.filter(d => h.days[d] && (which === 'all' || d === which));
+  const ds = HDAYS.filter(d => h.days[d] && (which === 'all' || d === which));
   const s = parse(h.date), e = parse(addDays(h.date, 6));
   return `가정성경읽기(${s.getFullYear()}년 ${s.getMonth() + 1}월 ${s.getDate()}일~${e.getDate()}일) ${which === 'all' ? '모든 요일' : which} 질문입니다.
 ${FORMAT}
 ${h.memory && which === 'all' ? `\n마지막에 "### 암송구절" 아래 이번 주 암송구절의 빈칸을 채운 개역개정 구절 전문을 적어 줘: ${h.memory}\n` : ''}
+${ds.includes(PMD) ? `\n※ "### ${PMD}"는 주일 오후 설교(괄호 안 제목·주제)를 이해하는 문답입니다. 설교 제목·주제와 성경을 바탕으로 같은 형식(핵심 정리 + 개역개정 구절)으로 답해 줘.\n` : ''}
 ${ds.map(d => `### ${d} (${h.days[d].range})\n` + h.days[d].qs.map((q, i) => `${i + 1}. ${q.q}`).join('\n')).join('\n\n')}`;
 }
 async function askClaude(which) {
@@ -1036,13 +1038,13 @@ const topics = kind => Object.entries(S.ptopics).map(([id]) => [id, (PDEC['ptopi
 /* 화면 */
 const md2 = s => esc(s).replace(/\n/g, '<br>');
 function vFaith() {
-  const tabs = isMem() ? [['fam', '우리 가족'], ['qt', '묵상'], ['pray', '기도']] : [['week', '이번 주'], ['hw', '숙제'], ['qt', '묵상'], ['pray', '기도'], ['home', '가정기도회'], ['fam', '우리 가족']];
+  const tabs = isMem() ? [['fam', '우리 가족'], ['qt', '묵상'], ['pray', '기도']] : [['week', '이번 주'], ['hw', '숙제'], ['sun', '⛪ 주일 설교'], ['qt', '묵상'], ['pray', '기도'], ['home', '가정기도회'], ['fam', '우리 가족']];
   if (isMem() && !tabs.some(([k]) => k === faithTab)) faithTab = 'fam';
   const h = HW(), td = todayHwDay();
   const head = `<div class="pills">${tabs.map(([k, n]) => `<button data-act="ftab" data-k="${k}" aria-pressed="${faithTab === k}">${n}${k === 'hw' && td && !hwDone(h, td) ? ' <span class="dot" style="background:var(--sig)"></span>' : ''}</button>`).join('')}</div>`;
   const busy = pdfBusy ? `<div class="card" style="margin-bottom:16px"><b>${esc(pdfBusy)}</b></div>` : '';
   if (faithTab === 'fam' && !isMem()) famEnsure((S.settings.family || {}).id);
-  return head + busy + (/week|hw|home/.test(faithTab) && !isMem() && !juboDraft ? faithWkBar() : '') + ({ week: fWeek, hw: fHw, qt: fQt, pray: fPray, home: fHome, fam: vFam }[faithTab] || fWeek)();
+  return head + busy + (/week|hw|home|sun/.test(faithTab) && !isMem() && !juboDraft ? faithWkBar() : '') + ({ week: fWeek, hw: fHw, sun: () => sunV('owner'), qt: fQt, pray: fPray, home: fHome, fam: vFam }[faithTab] || fWeek)();
 }
 function fWeek() {
   if (juboDraft) {
@@ -1065,7 +1067,7 @@ function fWeek() {
     ${FILES.length ? `<h3>받은 파일</h3><ul>${FILES.map(f => `<li class="li"><span class="tx"><span class="t">${esc(f.name)}</span><small>${md(ymd(new Date(f.at)))} 받음</small></span><button class="btn sm pri" data-act="fread" data-id="${esc(f.id)}">주보로 읽기</button><button class="x" data-act="fdel" data-id="${esc(f.id)}" aria-label="삭제">×</button></li>`).join('')}</ul>` : ''}</section>`;
   const wd = parse(today()).getDay();
   return `<div class="grid"><section class="card"><div class="hd"><h2>${md(j.date)} 주보</h2>${up.replace('btn pri', 'btn sm')}</div>
-    <h3>이번 주 숙제</h3><ul>${DAYS.filter(d => h && h.days[d]).map(d => `<li class="li${hwDone(h, d) ? ' done' : ''}"><span class="tm">${d.replace('요일', '')}</span><span class="tx"><span class="t">${esc(h.days[d].range)}</span><small>${h.days[d].qs.length}문항${DAYS.indexOf(d) === wd ? ' · 오늘' : ''}</small></span><button class="btn sm" data-act="hwgo" data-k="${d}">${hwDone(h, d) ? '다시 보기' : '풀기'}</button></li>`).join('')}</ul>
+    <h3>이번 주 숙제</h3><ul>${HDAYS.filter(d => h && h.days[d]).map(d => `<li class="li${hwDone(h, d) ? ' done' : ''}"><span class="tm">${d.replace('요일', '')}</span><span class="tx"><span class="t">${esc(h.days[d].range)}</span><small>${h.days[d].qs.length}문항${DAYS.indexOf(d) === wd ? ' · 오늘' : ''}</small></span><button class="btn sm" data-act="hwgo" data-k="${d}">${hwDone(h, d) ? '다시 보기' : '풀기'}</button></li>`).join('')}</ul>
     ${h && h.memory ? `<h3>이번 주 암송구절</h3><p>${esc(h.memory)}</p>` : ''}
     ${j.sched.length ? `<h3>목회일정</h3><ul>${j.sched.map((s, i) => `<li class="li"><span class="tm">${md(s.date).replace(/ .*/, '')}</span><span class="tx"><span class="t">${esc(s.title)}</span></span><button class="btn sm" data-act="schedtodo" data-k="${i}">할 일로</button></li>`).join('')}</ul>` : ''}
   </section><section class="card"><h2>주간소식</h2><ul>${j.news.map(n => `<li class="li"><span class="tx">${esc(n)}</span></li>`).join('') || '<li class="empty">없음</li>'}</ul>
@@ -1076,7 +1078,7 @@ function fWeek() {
 function fHw() {
   const h = HW();
   if (!h) return `<section class="card"><h2>숙제</h2><p class="muted">이번 주 주보를 올리거나, 제미나이·Claude에게 받은 답을 아래에 붙여 넣으면 숙제가 만들어집니다.</p>${pasteBox()}</section>`;
-  const ds = DAYS.filter(d => h.days[d]);
+  const ds = HDAYS.filter(d => h.days[d]);
   if (!hwDay || !h.days[hwDay]) hwDay = todayHwDay() || ds[0];
   const D = h.days[hwDay], hasAns = D.qs.some(q => q.sum || (q.verses || []).length), mk = h.mark || {};
   const hasKey = !!localStorage.getItem('myportal-ak');
@@ -1132,6 +1134,67 @@ function fPray() {
     ${[['thanks', '감사', '오늘 감사한 일'], ['repent', '회개', '돌아볼 것'], ['ask', '간구', '내 기도'], ['resolve', '결단', '오늘 지킬 한 가지']].map(([k, n, ph]) => `<label class="muted" style="display:block;margin-top:8px">${n}</label><textarea id="pn-${k}" rows="2" placeholder="${ph}">${esc(note[k] || '')}</textarea>`).join('')}
     <button class="btn pri" data-act="psave" style="margin-top:8px">기도 노트 저장</button>
   </section><section class="card"><h2>기도제목</h2>${tl('me', '나의 기도제목', '예: 건강, 은퇴 이후의 길')}${tl('others', '중보기도', '기도제목')}</section>${church}</div>`;
+}
+
+/* ⛪ 주일 설교: 오전·오후 설교 메모, 오후 설교 문답(필요하면 숙제처럼 보내기), 가정기도회
+   메모 저장: 주인 = 내 주보 자료(S.jubo[주].memo, 나만 봄. "가족에게 공유"를 켜면 가족방에도 올림)
+              가족 = 가족방 내 답 문서(memo, 공유를 켠 메모만 다른 가족에게 보임)
+              한나회 회원 = 이 폰에만 (다른 분께 보이지 않음) */
+const sunStore = ctx => ctx === 'fam' && !Store.member ? 'owner' : ctx; /* 주인은 어디서 쓰든 내 메모 한 곳에 */
+function sunMemo(w, ctx) {
+  ctx = sunStore(ctx);
+  if (ctx === 'hanna') return hLA(w).memo || {};
+  if (ctx === 'fam') return famAns(w, Fam.me).memo || {};
+  return (S.jubo[w] || {}).memo || {};
+}
+function sunMemoSave(w, ctx, patch) {
+  ctx = sunStore(ctx);
+  if (ctx === 'hanna') { const L = hLA(w); L.memo = { ...(L.memo || {}), ...patch }; hLAset(w, L); return; }
+  if (ctx === 'fam') { const m = Fam.me, A = famAns(w, m); famPut('answers', w + '_' + m, { ...A, mid: m, week: w, memo: { ...(A.memo || {}), ...patch }, at: Date.now() }); return; }
+  const J = S.jubo[w] || { date: w }, M = { ...(J.memo || {}), ...patch }; put('jubo', w, { ...J, memo: M });
+  /* 공유를 켰으면 가족방 내 문서에도 같이 올림 */
+  if (M.share && Fam.state === 'ready' && Fam.doc && Fam.doc.kind !== 'hanna' && Fam.weeks[w]) { const A = famAns(w, Fam.me); famPut('answers', w + '_' + Fam.me, { ...A, mid: Fam.me, week: w, memo: { am: M.am || '', pm: M.pm || '', share: true }, at: Date.now() }); }
+}
+function sunCtx() { return route === 'faith' && faithTab === 'sun' ? 'owner' : famIsH() ? 'hanna' : 'fam'; }
+function sunWeek(ctx) { return ctx === 'owner' ? viewWeekId() : famWeekId(); }
+const sunLines = ls => (ls || []).filter(Boolean).slice(1).map(l => `<li>${esc(l)}</li>`).join('');
+function sunV(ctx) {
+  const w = sunWeek(ctx); if (!w) return ctx === 'owner' ? '<section class="card"><p class="muted">이번 주 주보를 올리면 오전·오후 설교와 문답, 가정기도회가 여기에 나옵니다.</p></section>' : noWeek();
+  const src = ctx === 'owner' ? (JB() || {}) : ((Fam.weeks[w] || {}).serm || {}), days = ctx === 'owner' ? ((HW() || {}).days || {}) : ((Fam.weeks[w] || {}).days || {});
+  const M = sunMemo(w, ctx), pmq = src.pmq, inHw = !!days[PMD], F = src.family, meal = ctx === 'owner' ? (src.meal || []) : ((Fam.weeks[w] || {}).meal || []);
+  const memoBox = (k, ph) => `<textarea id="sm-${k}" rows="6" placeholder="${ph}" aria-label="설교 메모" style="margin-top:8px">${esc(M[k] || '')}</textarea>`;
+  const svc = (ls, k, title) => `<section class="card"><h2>${title}</h2>${(ls || []).length > 1 ? `<details><summary class="muted">예배 순서 보기</summary><ul class="sunl">${sunLines(ls)}</ul></details>` : ''}
+    ${memoBox(k, '말씀 들으며 메모하세요. (본문 · 들은 말씀 · 깨달은 것 · 적용할 것)')}<p class="muted hsmall">적는 대로 저장돼요.</p></section>`;
+  const share = ctx === 'hanna' ? '<p class="muted hsmall">메모와 답은 이 폰에만 저장되고 다른 분께 보이지 않아요.</p>'
+    : `<label class="hsmall" style="display:block"><input type="checkbox" data-act="smshare"${M.share ? ' checked' : ''}> 내 설교 메모를 가족에게 공유하기</label>`;
+  const others = ctx === 'owner' || ctx === 'hanna' || Fam.state !== 'ready' ? '' : famMembers().filter(([m]) => m !== Fam.me).map(([m]) => { const x = famAns(w, m).memo || {}; return x.share && (x.am || x.pm) ? `<div class="note">${chipOf(m)}${x.am ? `<b>오전</b><br>${md2(x.am)}` : ''}${x.am && x.pm ? '<br><br>' : ''}${x.pm ? `<b>오후</b><br>${md2(x.pm)}` : ''}</div>` : ''; }).join('');
+  const pmCard = pmq ? `<section class="card"><h2>오후 설교 문답</h2><p class="muted">${esc(pmq.title || '')}${pmq.theme ? '<br>주제: ' + esc(pmq.theme) : ''}</p>
+    ${inHw ? `<p class="hsmall">✍️ <b>숙제</b>의 <b>${PMD}</b> 칸에서 답을 적을 수 있어요.</p><button class="btn pri sm" data-act="${ctx === 'owner' ? 'sunhw' : 'sunfhw'}">${PMD} 답 적으러 가기</button>` : pmq.items.map(it => it.h ? `<h3>${esc(it.h)}</h3>` : `<div class="point">${esc(it.q)}</div>`).join('')}
+    ${ctx === 'owner' ? (inHw ? `<div class="row2" style="margin-top:8px"><button class="btn sm" data-act="pmask"${localStorage.getItem('myportal-ak') ? '' : ' disabled'}>🤖 Claude 정답 다시 받기</button><button class="btn sm" data-act="pmback">숙제에서 빼기</button></div><p class="muted hsmall">가족방과 한나회방에도 숙제로 올라가 있어요.</p>`
+      : `<button class="btn pri" data-act="pmsend" style="margin-top:8px">📤 가족·한나회에 숙제로 보내기</button><p class="muted hsmall">보내면 숙제에 <b>${PMD}</b> 칸이 생겨 가족은 답을 적고 서로 비교하고, 한나회는 각자 적어요.${localStorage.getItem('myportal-ak') ? ' Claude 정답도 함께 받아요.' : ''}</p>`) : ''}</section>` : '';
+  const famCard = ctx !== 'owner' && (F || meal.length) ? `<section class="card"><h2>가정기도회</h2>${F && F.theme ? `<p class="muted">주제: ${esc(F.theme)}</p>` : ''}${F && F.order.length ? `<h3>순서</h3><ul>${F.order.map(o => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}
+    ${meal.length ? `<h3>밥상 나눔</h3>${meal.map((q, i) => `<div class="point">${i + 1}. ${esc(q)}</div>`).join('')}` : ''}${F && F.body.filter(Boolean).length ? `<details><summary><b>설교 요약 펼치기</b></summary>${F.body.filter(Boolean).map(x => `<p style="margin:0 0 10px">${esc(x)}</p>`).join('')}</details>` : ''}</section>` : '';
+  return `<div class="hd" style="margin-bottom:6px"><h2 style="margin:0">⛪ ${md(w)} 주일</h2>${ctx === 'owner' ? '' : famWeekSel(w)}</div>${share}
+    <div class="grid">${svc(src.am, 'am', '주일 오전 예배 · 설교 메모')}${svc(src.pm, 'pm', '주일 오후 예배 · 설교 메모')}${pmCard}${famCard}
+    ${ctx !== 'owner' && ((src.news || []).length || (src.sched || []).length) ? `<section class="card"><h2>📰 주간 소식</h2>${(src.news || []).map(x => `<p class="hsmall" style="margin:0 0 6px">${esc(x)}</p>`).join('')}${(src.sched || []).length ? `<h3>목회 일정</h3><ul class="sunl">${src.sched.map(x => `<li>${md(x.date)} ${esc(x.title)}</li>`).join('')}</ul>` : ''}</section>` : ''}
+    ${ctx !== 'owner' && ((src.church || []).length || (src.saints || []).length) ? `<section class="card"><h2>🙏 함께 드리는 기도</h2>${(src.church || []).length ? `<h3>교회와 복음을 위한 기도</h3><ul class="sunl">${src.church.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${(src.saints || []).length ? `<h3>성도를 위한 기도</h3><ul class="sunl">${src.saints.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</section>` : ''}
+    ${others ? `<section class="card" style="grid-column:1/-1"><h2>가족이 나눈 설교 메모</h2>${others}</section>` : ''}</div>`;
+}
+let smT = null;
+function sunInput(t, now) {
+  if (!t.id || !t.id.startsWith('sm-')) return false;
+  const ctx = sunCtx(), w = sunWeek(ctx), k = t.id.slice(3), v = t.value; if (!w) return true;
+  clearTimeout(smT); if (now) sunMemoSave(w, ctx, { [k]: v }); else smT = setTimeout(() => sunMemoSave(w, ctx, { [k]: v }), 1200);
+  return true;
+}
+document.addEventListener('input', e => sunInput(e.target, false));
+function pmSend(on) {
+  const w = viewWeekId(), h = S.hw[w], j = S.jubo[w]; if (!h || !j || !j.pmq) return;
+  const days = { ...h.days };
+  if (on) days[PMD] = { range: [j.pmq.title, j.pmq.theme].filter(Boolean).join(' · '), qs: j.pmq.items.filter(x => x.q).map(x => ({ q: x.q })) }; else delete days[PMD];
+  put('hw', w, { ...h, days }); if (w === curWeekId()) famPublish(true); else { faithWk = null; }
+  toast(on ? '오후 설교 문답을 숙제로 보냈습니다' : '숙제에서 뺐습니다');
+  if (on && localStorage.getItem('myportal-ak')) setTimeout(() => askClaude(PMD), 300);
 }
 function fHome() {
   const j = JB(), F = j && j.family;
@@ -1239,7 +1302,7 @@ function famCreate(name) {
 function famPublish(silent) {
   const h = HW(); if (!h) { if (!silent) toast('먼저 이번 주 주보를 올려 주세요'); return; }
   const j = JB();
-  const data = { date: h.date, days: h.days, memory: h.memory || '', memoryAns: h.memoryAns || '', intro: h.intro || '', theme: j && j.family ? j.family.theme || '' : '', meal: j ? j.meal || [] : [], at: Date.now() };
+  const data = { date: h.date, days: h.days, memory: h.memory || '', memoryAns: h.memoryAns || '', intro: h.intro || '', theme: j && j.family ? j.family.theme || '' : '', meal: j ? j.meal || [] : [], serm: j ? { am: j.am || [], pm: j.pm || [], pmq: j.pmq || null, family: j.family || null, news: j.news || [], sched: j.sched || [], church: j.church || [], saints: j.saints || [] } : null, at: Date.now() };
   if (Fam.admin && (Fam.refs || Store.mode === 'local')) famPut('weeks', h.date, data);
   if (Store.mode === 'cloud' && !Store.member) [(S.settings.family || {}).id, (S.settings.hroom || {}).id].filter(x => x && x !== Fam.id).forEach(x => Store.fs.collection('families').doc(x).collection('weeks').doc(h.date).set(clean(data)).catch(e => console.warn('weeks', e.code)));
   if (!silent) toast('이번 주 숙제를 가족에게 보냈습니다');
@@ -1257,14 +1320,14 @@ function vFam() {
   const wait = member && Store.personal === 'wait' ? '<p class="muted" style="margin:0 0 10px">운동·할 일·일기 같은 나만의 기능은 관리자가 포털을 한 번 열면 자동으로 열립니다.</p>' : '';
   if (Fam.state !== 'ready') return member ? (famKindH() ? hWord(famGate()) : famGate()) : famSetup();
   const H = famIsH(), nReq = famReqs().filter(([, p]) => !p.answered).length;
-  const tabs = H ? (Fam.admin ? [['hw', '숙제'], ['pray', '중보기도'], ['admin', '관리' + (Object.keys(Fam.joins).length || nReq ? ' ●' : '')]] : [['duty', '봉사'], ['hw', '숙제'], ['pray', '중보기도'], ['note', '공지'], ['acct', hIsTreas() ? '회계 ✏️' : '회계']])
-    : [['hw', '숙제'], ['show', '함께 보기'], ['talk', '주일 발표'], ['pray', '기도제목'], ['board', '현황']].concat(Store.member ? [['pets', '🐾 반려동물']] : []).concat(Fam.admin ? [['admin', '관리' + (Object.keys(Fam.joins).length ? ' ●' : '')]] : []);
+  const tabs = H ? (Fam.admin ? [['hw', '숙제'], ['pray', '중보기도'], ['admin', '관리' + (Object.keys(Fam.joins).length || nReq ? ' ●' : '')]] : [['duty', '봉사'], ['hw', '숙제'], ['sun', '⛪ 주일'], ['pray', '중보기도'], ['note', '공지'], ['acct', hIsTreas() ? '회계 ✏️' : '회계']])
+    : [['hw', '숙제'], ['sun', '⛪ 주일'], ['show', '함께 보기'], ['talk', '주일 발표'], ['pray', '기도제목'], ['board', '현황']].concat(Store.member ? [['pets', '🐾 반려동물']] : []).concat(Fam.admin ? [['admin', '관리' + (Object.keys(Fam.joins).length ? ' ●' : '')]] : []);
   if (!tabs.some(([k]) => k === famTab)) famTab = tabs[0][0];
   const acts = famMembers().filter(([m]) => famCanAct(m));
   const head = `<div class="hd" style="margin-bottom:4px"><h2 style="margin:0">${esc(Fam.doc.name)}</h2><span><a class="btn sm" href="guide.html" target="_blank" rel="noopener">사용 안내</a>${member ? ` <button class="btn sm" data-act="logout">로그아웃</button>` : ''}</span></div>
     <div class="pills">${tabs.map(([k, n]) => `<button data-act="famtab" data-k="${k}" aria-pressed="${famTab === k}">${n}</button>`).join('')}</div>
     ${acts.length > 1 && /hw|pray/.test(famTab) ? `<div class="pills famact"><span class="muted" style="align-self:center">적는 사람</span>${acts.map(([m, o]) => `<button data-act="famact" data-k="${esc(m)}" aria-pressed="${Fam.act === m}" style="${Fam.act === m ? `background:${o.color};color:#fff` : ''}">${esc(o.name)}</button>`).join('')}</div>` : ''}`;
-  const out = head + wait + ({ hw: H ? hRoomHw : famHw, show: famShow, talk: famTalk, pray: famPray, board: famBoard, admin: famAdmin, duty: vHDuty, note: vHNote, acct: vHAcct, pets: vPets }[famTab] || famHw)();
+  const out = head + wait + ({ hw: H ? hRoomHw : famHw, show: famShow, talk: famTalk, pray: famPray, board: famBoard, admin: famAdmin, duty: vHDuty, note: vHNote, acct: vHAcct, pets: vPets, sun: () => sunV(famIsH() ? 'hanna' : 'fam') }[famTab] || famHw)();
   return H ? hWord(out) : out;
 }
 function famGate() {
@@ -1285,7 +1348,7 @@ function famSetup() {
     <div class="row2"><input type="text" id="famNew" value="우리 가족" aria-label="가족방 이름"><button class="btn pri" data-act="famcreate">가족방 만들기</button></div>
   </section></div>`;
 }
-function famDays(w) { const W = Fam.weeks[w]; return W ? DAYS.filter(d => W.days[d]) : []; }
+function famDays(w) { const W = Fam.weeks[w]; return W ? HDAYS.filter(d => W.days[d]) : []; }
 function famPickDay(w) { const ds = famDays(w); if (!famDay || !ds.includes(famDay)) { const t = DAYS[parse(today()).getDay()]; famDay = ds.includes(t) && w === famWeekId() ? t : ds[0]; } return ds; }
 function famWeekSel(w) {
   const ks = Object.keys(Fam.weeks).sort().reverse(); if (ks.length < 2) return `<span class="muted">${md(w)} 주보</span>`;
@@ -1553,6 +1616,7 @@ function famMerge() {
 }
 function famChange(e) {
   const t = e.target;
+  if (sunInput(t, true)) return true;
   if (t.id && t.id.startsWith('fa-') && famIsH()) { const w = famWeekId(), L = hLA(w); L.a[t.id.slice(3)] = t.value; hLAset(w, L); return true; }
   if (t.id && t.id.startsWith('fa-')) { const w = famWeekId(), m = Fam.act, A = famAns(w, m); famPut('answers', w + '_' + m, { ...A, mid: m, week: w, a: { ...A.a, [t.id.slice(3)]: t.value }, at: Date.now() }); famToHw(w, m, { [t.id.slice(3)]: t.value }, {}); return true; }
   if (t.id === 'famWk') { famWeek = t.value; famDay = null; render(); return true; }
@@ -2769,6 +2833,12 @@ document.addEventListener('click', async e => {
     case 'fgo': faithTab = k; if (k === 'hw') hwDay = todayHwDay(); location.hash = '#faith'; render(); break;
     case 'ftab': faithTab = k; render(); break;
     case 'fwknow': faithWk = null; render(); break;
+    case 'pmsend': pmSend(true); break;
+    case 'pmback': if (confirm('오후 설교 문답을 숙제에서 뺄까요? 가족이 적은 답은 남아 있어요.')) pmSend(false); break;
+    case 'pmask': askClaude(PMD); break;
+    case 'sunhw': faithTab = 'hw'; hwDay = PMD; render(); break;
+    case 'sunfhw': famTab = 'hw'; famDay = PMD; render(); break;
+    case 'smshare': { const ctx = sunCtx(), w = sunWeek(ctx); if (w) sunMemoSave(w, ctx, { share: b.checked }); break; }
     case 'hwday': hwDay = k; render(); break;
     case 'hwgo': faithTab = 'hw'; hwDay = k; render(); break;
     case 'hwshow': hwShow[k] = !hwShow[k]; render(); break;
