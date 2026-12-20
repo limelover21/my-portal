@@ -452,3 +452,6 @@ table.stat th{min-width:70px}
 .plv{font-size:.8rem;border-radius:999px;padding:1px 8px;white-space:nowrap}.plv.r{background:#fde2e2;color:#a11}.plv.y{background:#fff3c4;color:#7a5a00}.plv.g{background:#dcf5e3;color:#176b35}
 .pemg{padding-left:20px;line-height:1.8;margin:4px 0}
 .sunl{padding-left:18px;line-height:1.7;margin:6px 0}
+.sunsum{background:var(--track,#f4f4f4);border-radius:12px;padding:10px 12px;margin:6px 0 8px;line-height:1.7}
+.readbar{background:var(--track,#f4f4f4);border-radius:12px;padding:8px 12px;margin:4px 0 10px}
+.fulltx{margin:0 0 8px}.fulltx p{line-height:1.9;margin:6px 0}.fulltx sup{color:var(--c-routine,#3346D3);font-weight:700;margin:0 2px 0 4px}

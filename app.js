@@ -1017,8 +1017,48 @@ async function askClaude(which) {
     if (j.stop_reason === 'refusal') throw new Error('Claude가 이 요청에 답하지 않았습니다');
     const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n');
     const a = parseAnswers(text); if (!a) throw new Error('답 형식을 읽지 못했습니다');
-    const { n } = saveAnswers(a); toast(`답 ${n}개를 받아 넣었습니다${j.stop_reason === 'max_tokens' ? ' (일부가 잘렸을 수 있습니다)' : ''}`);
+    const { id, n } = saveAnswers(a); toast(`답 ${n}개를 받아 넣었습니다${j.stop_reason === 'max_tokens' ? ' (일부가 잘렸을 수 있습니다)' : ''}`);
+    if (which !== PMD) { pdfBusy = ''; render(); await askChapters(id, which === 'all' ? null : which); return; }
   } catch (e) { toast('Claude 연결 실패: ' + e.message); }
+  pdfBusy = ''; render();
+}
+/* 📖 그날 범위의 장 전체(개역개정)도 받아 두기: 먼저 장 전체를 읽고, 문제는 구절을 보며 풀기 */
+function chapNeed(h, only) {
+  return HDAYS.filter(d => d !== PMD && h.days[d] && (!only || d === only) && !(h.days[d].full || []).length).map(d => ({ d, R: bibleChaps(h.days[d].range) })).filter(x => x.R);
+}
+function parseChapters(text) {
+  const out = []; let cur = null;
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const l = raw.replace(/\*\*|__/g, '').trim(); if (!l) continue;
+    const h = l.match(/^#{1,4}\s*(.+?)\s*(\d{1,3})\s*(?:장|편)/); if (h) { const R = bibleChaps(h[1] + ' ' + h[2] + '장'); cur = { key: R ? R.B[2] + ':' + h[2] : '', c: +h[2], vs: [] }; out.push(cur); continue; }
+    const v = l.match(/^\[?(\d{1,3})\]?[.)\s]\s*(.+)$/); if (v && cur) cur.vs.push([+v[1], v[2].trim()]);
+  }
+  return out.filter(x => x.key && x.vs.length);
+}
+async function askChapters(id, only) {
+  const key = localStorage.getItem('myportal-ak'), h = S.hw[id]; if (!key || !h) return;
+  const need = chapNeed(h, only); if (!need.length) return;
+  const list = []; need.forEach(x => x.R.chaps.forEach(c => list.push(`${x.R.B[0]} ${c}${x.R.B[0] === '시편' ? '편' : '장'}`)));
+  pdfBusy = `성경 본문 전체를 받는 중… (${list.join(', ')})`; render();
+  try {
+    const prompt = `가정성경읽기 숙제 전에 먼저 읽을 성경 본문입니다. 아래 각 장의 개역개정 본문 전체를 1절부터 마지막 절까지 빠짐없이, 원문 그대로 적어 줘.
+형식: 장마다 "### 책이름 N장" 제목, 그 아래 한 절에 한 줄씩 "절번호 본문". 다른 설명은 쓰지 마.
+${list.map(x => '- ' + x).join('\n')}`;
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: 'claude-opus-5-5', max_tokens: 32000, fallbacks: 'default', messages: [{ role: 'user', content: prompt }] })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
+    if (j.stop_reason === 'refusal') throw new Error('Claude가 본문을 주지 않았습니다. 📖 전체 읽기 버튼으로 읽어 주세요');
+    const got = parseChapters((j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n'));
+    if (!got.length) throw new Error('본문 형식을 읽지 못했습니다');
+    const cur = S.hw[id], days = { ...cur.days }; let n = 0;
+    need.forEach(x => { const full = x.R.chaps.map(c => got.find(g => g.key === x.R.B[2] + ':' + c)).filter(Boolean).map(g => ({ c: g.c, vs: g.vs })); if (full.length) { days[x.d] = { ...days[x.d], full }; n++; } });
+    put('hw', id, { ...cur, days }); if (id === curWeekId()) famPublish(true);
+    toast(`${n}일치 성경 본문을 받아 넣었습니다${j.stop_reason === 'max_tokens' ? ' (뒷부분이 잘렸을 수 있습니다)' : ''}`);
+  } catch (e) { toast('본문 받기 실패: ' + e.message); }
   pdfBusy = ''; render();
 }
 
@@ -1086,6 +1126,7 @@ function fHw() {
   <div class="g2 wide"><section class="card">
     <div class="hd"><div><h2>${hwDay} · ${esc(D.range)}</h2><span class="muted">${D.qs.length}문항 · 내 답을 먼저 적고, 답 확인으로 비교하세요${famMineOk() && Fam.weeks[h.date] ? ' · 가족방 내 답과 자동으로 같이 저장됩니다' : ''}</span></div>
       <div class="row2">${hasAns ? copyBtn(`${hwDay} · ${D.range}\n\n` + D.qs.map((q, i) => qCopyText(q, i + 1)).join('\n\n'), '하루 전체 복사') : ''}<button class="btn${hwDone(h, hwDay) ? ' on' : ''}" data-act="hwdone">${hwDone(h, hwDay) ? '완료 ✓' : '오늘 숙제 완료'}</button></div></div>
+    ${readBar(D, hwDay, true)}
     ${D.qs.map((q, i) => { const k = hwDay + '-' + i, open = hwShow[k]; return `<div class="phr"><div class="m" style="color:var(--ink);font-weight:600">${i + 1}. ${esc(q.q)}</div>
       <textarea id="my-${k}" rows="2" style="margin-top:8px" placeholder="내 답을 먼저 적어 보세요" aria-label="내 답">${esc((h.mine || {})[k] || '')}</textarea>
       ${open ? (q.sum || (q.verses || []).length ? `<div class="point" style="margin-top:10px"><b>핵심 정리</b><br>${esc(q.sum || '')}</div>${(q.verses || []).map(v => `<div class="note"><b>${esc(v.ref)}</b><br>${esc(v.text)}</div>`).join('')}` : '<p class="muted">아직 답이 없습니다. 오른쪽에서 답을 받아 오세요.</p>') : ''}
@@ -1136,6 +1177,27 @@ function fPray() {
   </section><section class="card"><h2>기도제목</h2>${tl('me', '나의 기도제목', '예: 건강, 은퇴 이후의 길')}${tl('others', '중보기도', '기도제목')}</section>${church}</div>`;
 }
 
+/* 📖 숙제 범위(예: 에스겔 5장) 전체를 먼저 읽기: 대한성서공회 온라인 성경(개역개정)으로 바로 열기 */
+const BKS = [['창세기','창','gen'],['출애굽기','출','exo'],['레위기','레','lev'],['민수기','민','num'],['신명기','신','deu'],['여호수아','수','jos'],['사사기','삿','jdg'],['룻기','룻','rut'],['사무엘상','삼상','1sa'],['사무엘하','삼하','2sa'],['열왕기상','왕상','1ki'],['열왕기하','왕하','2ki'],['역대상','대상','1ch'],['역대하','대하','2ch'],['에스라','스','ezr'],['느헤미야','느','neh'],['에스더','에','est'],['욥기','욥','job'],['시편','시','psa'],['잠언','잠','pro'],['전도서','전','ecc'],['아가','아','sng'],['이사야','사','isa'],['예레미야','렘','jer'],['예레미야애가','애','lam'],['에스겔','겔','ezk'],['다니엘','단','dan'],['호세아','호','hos'],['요엘','욜','jol'],['아모스','암','amo'],['오바댜','옵','oba'],['요나','욘','jnh'],['미가','미','mic'],['나훔','나','nam'],['하박국','합','hab'],['스바냐','습','zep'],['학개','학','hag'],['스가랴','슥','zec'],['말라기','말','mal'],
+  ['마태복음','마','mat'],['마가복음','막','mrk'],['누가복음','눅','luk'],['요한복음','요','jhn'],['사도행전','행','act'],['로마서','롬','rom'],['고린도전서','고전','1co'],['고린도후서','고후','2co'],['갈라디아서','갈','gal'],['에베소서','엡','eph'],['빌립보서','빌','php'],['골로새서','골','col'],['데살로니가전서','살전','1th'],['데살로니가후서','살후','2th'],['디모데전서','딤전','1ti'],['디모데후서','딤후','2ti'],['디도서','딛','tit'],['빌레몬서','몬','phm'],['히브리서','히','heb'],['야고보서','약','jas'],['베드로전서','벧전','1pe'],['베드로후서','벧후','2pe'],['요한일서','요일','1jn'],['요한이서','요이','2jn'],['요한삼서','요삼','3jn'],['유다서','유','jud'],['요한계시록','계','rev']];
+function bibleChaps(range) {
+  const t = String(range || '').replace(/\s+/g, ' ').trim(), m = t.match(/^([1-3]?\s?[가-힣]+)\s*(\d{1,3})(?:\s*(?:장|편))?(?:\s*[-~–]\s*(\d{1,3})\s*(?:장|편)?)?/);
+  if (!m) return null;
+  const nm = m[1].replace(/\s/g, ''), B = BKS.find(b => b[0] === nm) || BKS.find(b => b[1] === nm) || BKS.find(b => nm.length >= 2 && b[0].startsWith(nm));
+  if (!B) return null;
+  const a = +m[2], z = m[3] && !/[:：]/.test(t.slice(m.index + m[0].length - 3)) ? Math.max(a, Math.min(+m[3], a + 5)) : a;
+  return { B, chaps: Array.from({ length: z - a + 1 }, (_, i) => a + i) };
+}
+const bibleUrl = (B, c) => `https://www.bskorea.or.kr/bible/korbibReadpage.php?version=GAE&book=${B[2]}&chap=${c}`;
+function readBar(D, day, owner) {
+  if (day === PMD || !D) return '';
+  const R = bibleChaps(D.range); if (!R) return '';
+  const unit = R.B[0] === '시편' ? '편' : '장', full = D.full || [];
+  const txt = full.length ? `<details class="fulltx"><summary><b>📖 ${esc(R.B[0])} ${full.map(f => f.c).join('·')}${unit} 본문 전체 (개역개정)</b></summary>${full.map(f => `${full.length > 1 ? `<h3>${f.c}${unit}</h3>` : ''}<p>${f.vs.map(([n, t]) => `<sup>${n}</sup>${esc(t)}`).join(' ')}</p>`).join('')}<p class="muted hsmall">AI가 옮긴 본문이라 글자가 조금 다를 수 있어요. 정확한 본문은 아래 📖 버튼으로 확인하세요.</p></details>`
+    : owner && localStorage.getItem('myportal-ak') ? `<button class="btn sm" data-act="chapget" data-k="${esc(day)}">🤖 ${esc(R.B[0])} ${R.chaps.join('·')}${unit} 본문 전체 받기</button>` : '';
+  return `<div class="readbar">${txt}<span class="muted hsmall">먼저 전체를 읽고, 문제를 풀 때는 아래 구절을 보세요</span><div class="row2" style="flex-wrap:wrap;margin-top:4px">${R.chaps.map(c => `<a class="btn sm pri" href="${bibleUrl(R.B, c)}" target="_blank" rel="noopener">📖 ${R.B[0]} ${c}${unit} 전체 읽기</a>`).join('')}<a class="btn sm" href="https://www.google.com/search?q=${encodeURIComponent(R.B[0] + ' ' + R.chaps[0] + unit + ' 개역개정')}" target="_blank" rel="noopener">다른 곳에서 찾기</a></div></div>`;
+}
+
 /* ⛪ 주일 설교: 오전·오후 설교 메모, 오후 설교 문답(필요하면 숙제처럼 보내기), 가정기도회
    메모 저장: 주인 = 내 주보 자료(S.jubo[주].memo, 나만 봄. "가족에게 공유"를 켜면 가족방에도 올림)
               가족 = 가족방 내 답 문서(memo, 공유를 켠 메모만 다른 가족에게 보임)
@@ -1163,7 +1225,8 @@ function sunV(ctx) {
   const src = ctx === 'owner' ? (JB() || {}) : ((Fam.weeks[w] || {}).serm || {}), days = ctx === 'owner' ? ((HW() || {}).days || {}) : ((Fam.weeks[w] || {}).days || {});
   const M = sunMemo(w, ctx), pmq = src.pmq, inHw = !!days[PMD], F = src.family, meal = ctx === 'owner' ? (src.meal || []) : ((Fam.weeks[w] || {}).meal || []);
   const memoBox = (k, ph) => `<textarea id="sm-${k}" rows="6" placeholder="${ph}" aria-label="설교 메모" style="margin-top:8px">${esc(M[k] || '')}</textarea>`;
-  const svc = (ls, k, title) => `<section class="card"><h2>${title}</h2>${(ls || []).length > 1 ? `<details><summary class="muted">예배 순서 보기</summary><ul class="sunl">${sunLines(ls)}</ul></details>` : ''}
+  const amSum = F && F.body.filter(Boolean).length ? `<div class="sunsum">${F.theme ? `<p class="muted" style="margin:0 0 6px">주제: ${esc(F.theme)}</p>` : ''}<details open><summary><b>📖 오전 설교 요약</b> <span class="muted">(${F.body.filter(Boolean).length}문단 · 가정기도회 내용)</span></summary>${F.body.filter(Boolean).map(x => `<p style="margin:0 0 10px">${esc(x)}</p>`).join('')}</details></div>` : '';
+  const svc = (ls, k, title) => `<section class="card"><h2>${title}</h2>${k === 'am' ? amSum : ''}${(ls || []).length > 1 ? `<details><summary class="muted">예배 순서 보기</summary><ul class="sunl">${sunLines(ls)}</ul></details>` : ''}
     ${memoBox(k, '말씀 들으며 메모하세요. (본문 · 들은 말씀 · 깨달은 것 · 적용할 것)')}<p class="muted hsmall">적는 대로 저장돼요.</p></section>`;
   const share = ctx === 'hanna' ? '<p class="muted hsmall">메모와 답은 이 폰에만 저장되고 다른 분께 보이지 않아요.</p>'
     : `<label class="hsmall" style="display:block"><input type="checkbox" data-act="smshare"${M.share ? ' checked' : ''}> 내 설교 메모를 가족에게 공유하기</label>`;
@@ -1172,8 +1235,8 @@ function sunV(ctx) {
     ${inHw ? `<p class="hsmall">✍️ <b>숙제</b>의 <b>${PMD}</b> 칸에서 답을 적을 수 있어요.</p><button class="btn pri sm" data-act="${ctx === 'owner' ? 'sunhw' : 'sunfhw'}">${PMD} 답 적으러 가기</button>` : pmq.items.map(it => it.h ? `<h3>${esc(it.h)}</h3>` : `<div class="point">${esc(it.q)}</div>`).join('')}
     ${ctx === 'owner' ? (inHw ? `<div class="row2" style="margin-top:8px"><button class="btn sm" data-act="pmask"${localStorage.getItem('myportal-ak') ? '' : ' disabled'}>🤖 Claude 정답 다시 받기</button><button class="btn sm" data-act="pmback">숙제에서 빼기</button></div><p class="muted hsmall">가족방과 한나회방에도 숙제로 올라가 있어요.</p>`
       : `<button class="btn pri" data-act="pmsend" style="margin-top:8px">📤 가족·한나회에 숙제로 보내기</button><p class="muted hsmall">보내면 숙제에 <b>${PMD}</b> 칸이 생겨 가족은 답을 적고 서로 비교하고, 한나회는 각자 적어요.${localStorage.getItem('myportal-ak') ? ' Claude 정답도 함께 받아요.' : ''}</p>`) : ''}</section>` : '';
-  const famCard = ctx !== 'owner' && (F || meal.length) ? `<section class="card"><h2>가정기도회</h2>${F && F.theme ? `<p class="muted">주제: ${esc(F.theme)}</p>` : ''}${F && F.order.length ? `<h3>순서</h3><ul>${F.order.map(o => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}
-    ${meal.length ? `<h3>밥상 나눔</h3>${meal.map((q, i) => `<div class="point">${i + 1}. ${esc(q)}</div>`).join('')}` : ''}${F && F.body.filter(Boolean).length ? `<details><summary><b>설교 요약 펼치기</b></summary>${F.body.filter(Boolean).map(x => `<p style="margin:0 0 10px">${esc(x)}</p>`).join('')}</details>` : ''}</section>` : '';
+  const famCard = ctx !== 'owner' && (F || meal.length) ? `<section class="card"><h2>가정기도회</h2>${F && F.order.length ? `<h3>순서</h3><ul>${F.order.map(o => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}
+    ${meal.length ? `<h3>밥상 나눔</h3>${meal.map((q, i) => `<div class="point">${i + 1}. ${esc(q)}</div>`).join('')}` : ''}${F && F.body.filter(Boolean).length ? '<p class="muted hsmall">설교 요약은 위 <b>주일 오전 예배</b> 칸에 있어요.</p>' : ''}</section>` : '';
   return `<div class="hd" style="margin-bottom:6px"><h2 style="margin:0">⛪ ${md(w)} 주일</h2>${ctx === 'owner' ? '' : famWeekSel(w)}</div>${share}
     <div class="grid">${svc(src.am, 'am', '주일 오전 예배 · 설교 메모')}${svc(src.pm, 'pm', '주일 오후 예배 · 설교 메모')}${pmCard}${famCard}
     ${ctx !== 'owner' && ((src.news || []).length || (src.sched || []).length) ? `<section class="card"><h2>📰 주간 소식</h2>${(src.news || []).map(x => `<p class="hsmall" style="margin:0 0 6px">${esc(x)}</p>`).join('')}${(src.sched || []).length ? `<h3>목회 일정</h3><ul class="sunl">${src.sched.map(x => `<li>${md(x.date)} ${esc(x.title)}</li>`).join('')}</ul>` : ''}</section>` : ''}
@@ -1368,6 +1431,7 @@ function famHw() {
   const others = famMembers().filter(([x]) => x !== m);
   return `<div class="hd">${famWeekSel(w)}</div><div class="pills">${ds.map(d => `<button data-act="famday" data-k="${d}" aria-pressed="${d === famDay}">${famDayDone(w, m, d) ? '✓ ' : ''}${d.replace('요일', '')}</button>`).join('')}</div>
   <section class="card"><div class="hd"><div><h2>${famDay} · ${esc(D.range)}</h2><span class="muted">${chipOf(m)}${famRv() === 'verse' ? (sub ? '제출했습니다 · 가족 답이 열렸습니다' : '참고 구절을 읽고 스스로 적어 보세요 · 제출하면 가족 답이 열립니다') + (famSunOpen(w) ? ' · 핵심 정리도 열렸습니다' : ' · 핵심 정리는 주일에 열립니다') : sub ? (famRv() === 'submit' ? '제출했습니다 · 정답과 가족 답이 열렸습니다' : '제출했습니다 · 가족 답이 열렸습니다') : famRv() === 'submit' ? '스스로 적고 제출하면 정답과 가족 답이 열립니다' : '스스로 적고 제출하면 가족 답이 열립니다'}</span></div></div>
+    ${readBar(D, famDay)}
     ${D.qs.map((q, i) => { const k = famDay + '-' + i, ans = others.filter(([x]) => famDayDone(w, x, famDay) && (famAns(w, x).a[k] || '').trim());
       return `<div class="phr"><div class="m" style="color:var(--ink);font-weight:600">${i + 1}. ${esc(q.q)}</div>
       ${famRv() === 'verse' && ((q.verses || []).length || q.sum) ? `<details style="margin-top:6px"><summary><b>${famSunOpen(w) ? '정답 보기' : '참고 구절'}</b></summary>${verseHtml(q, !famSunOpen(w))}</details>` : ''}
@@ -2103,6 +2167,7 @@ function hRoomHw() {
   const W = Fam.weeks[w], ds = famPickDay(w), D = W.days[famDay], L = hLA(w), sub = !!L.done[famDay];
   return `<div class="hd">${famWeekSel(w)}</div><div class="pills">${ds.map(d => `<button data-act="famday" data-k="${d}" aria-pressed="${d === famDay}">${L.done[d] ? '✓ ' : ''}${d.replace('요일', '')}</button>`).join('')}</div>
   <section class="card"><div class="hd"><div><h2>${famDay} · ${esc(D.range)}</h2><span class="muted">스스로 적어 보세요 · 막히면 <b>성경구절</b>을 눌러 보세요 · 내 답은 이 폰에만 저장되고 다른 분께 보이지 않습니다</span></div></div>
+    ${readBar(D, famDay)}
     ${D.qs.map((q, i) => { const k = famDay + '-' + i;
       return `<div class="phr"><div class="m" style="color:var(--ink);font-weight:600">${i + 1}. ${esc(q.q)}</div>
       ${(q.verses || []).length ? `<details style="margin-top:6px"><summary><b>성경구절 보기</b></summary>${q.verses.map(v => `<div class="note"><b>${esc(v.ref)}</b><br>${esc(v.text)}</div>`).join('')}<div class="row2" style="margin-top:6px">${copyBtn(vCopyText(q), '구절')}<button class="btn sm" data-act="say" data-t="${esc(q.verses.map(v => v.text).join(' '))}" data-l="ko-KR">구절 듣기</button></div></details>` : ''}
@@ -2836,6 +2901,7 @@ document.addEventListener('click', async e => {
     case 'pmsend': pmSend(true); break;
     case 'pmback': if (confirm('오후 설교 문답을 숙제에서 뺄까요? 가족이 적은 답은 남아 있어요.')) pmSend(false); break;
     case 'pmask': askClaude(PMD); break;
+    case 'chapget': askChapters(viewWeekId(), k); break;
     case 'sunhw': faithTab = 'hw'; hwDay = PMD; render(); break;
     case 'sunfhw': famTab = 'hw'; famDay = PMD; render(); break;
     case 'smshare': { const ctx = sunCtx(), w = sunWeek(ctx); if (w) sunMemoSave(w, ctx, { share: b.checked }); break; }
