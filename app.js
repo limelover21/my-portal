@@ -783,9 +783,11 @@ const HW = () => S.hw[viewWeekId()];
 const JB = () => S.jubo[viewWeekId()];
 function faithWkBar() {
   const cur = curWeekId(), ids = [...new Set(Object.keys(S.hw).concat(Object.keys(S.jubo)))].filter(d => d <= cur || d === cur).sort().reverse();
-  if (ids.length < 2 && !faithWk) return '';
-  const v = viewWeekId(), lab = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일 주${d === cur ? ' (이번 주)' : ''}`;
-  return `<div class="row2 fwk" style="margin:0 0 10px;align-items:center"><label class="muted hsmall" for="fWk">📅 지난 주 다시 보기</label><select id="fWk" aria-label="주 고르기">${ids.map(d => `<option value="${d}"${d === v ? ' selected' : ''}>${lab(d)}</option>`).join('')}</select>${v !== cur ? `<button class="btn sm" data-act="fwknow">이번 주로</button>` : ''}</div>${v !== cur ? `<p class="pbad hsmall" style="margin:0 0 10px">지난 주(${lab(v)}) 자료를 보고 있어요.</p>` : ''}`;
+  const grace = parse(today()).getDay() === 0 && cur < today(); /* 주일인데 아직 새 주보를 안 올림 */
+  const gNote = grace && !faithWk ? `<div class="card" style="margin:0 0 10px;padding:10px 14px;border:2px solid var(--sig)"><b>오늘은 새 주일이에요.</b> 아직 이번 주(${+today().slice(5, 7)}월 ${+today().slice(8)}일) 주보를 올리지 않아서 <b>지난 주(${+cur.slice(5, 7)}월 ${+cur.slice(8)}일 주) 숙제와 답</b>을 보여 드리고 있어요. 이번 주 주보를 올리면 빈 숙제로 새로 시작해요.${faithTab === 'week' ? '' : ' <button class="btn sm pri" data-act="ftab" data-k="week">주보 올리러 가기</button>'}</div>` : '';
+  if (ids.length < 2 && !faithWk) return gNote;
+  const v = viewWeekId(), lab = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일 주${d === cur ? (grace ? ' (지난 주)' : ' (이번 주)') : ''}`;
+  return `<div class="row2 fwk" style="margin:0 0 10px;align-items:center"><label class="muted hsmall" for="fWk">📅 지난 주 다시 보기</label><select id="fWk" aria-label="주 고르기">${ids.map(d => `<option value="${d}"${d === v ? ' selected' : ''}>${lab(d)}</option>`).join('')}</select>${v !== cur ? `<button class="btn sm" data-act="fwknow">이번 주로</button>` : ''}</div>${gNote}${v !== cur ? `<p class="pbad hsmall" style="margin:0 0 10px">지난 주(${lab(v)}) 자료를 보고 있어요.</p>` : ''}`;
 }
 const dayIdx = s => DAYS.indexOf(s.replace(/\s/g, '')) >= 0 ? DAYS.indexOf(s.replace(/\s/g, '')) : DAYS_S.indexOf(s.replace(/요일|\s/g, ''));
 const todayHwDay = () => { const h = HW(); if (!h) return null; const d = DAYS[parse(today()).getDay()]; return h.days && h.days[d] ? d : null; };
