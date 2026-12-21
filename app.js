@@ -321,8 +321,16 @@ const vLogin = () => famInvited() && famKindH() ? `<div class="lock card"><h1>�
   <p class="muted" style="margin-top:6px">구글 계정 없이 이 폰에서만 씁니다. 폰을 바꾸거나 인터넷 기록을 지우면 다시 요청해야 합니다.</p>
   <h3 style="margin-top:16px">구글 계정으로 들어가기</h3><button class="btn" data-act="login">구글로 로그인</button>
   <p class="muted" style="margin-top:6px">폰·노트북 어디서든 같은 사람으로 이어집니다.</p><p style="margin-top:14px"><a href="guide.html" target="_blank" rel="noopener">사용 안내</a></p></div>`
-  : `<div class="lock card"><h1>나의 포털</h1><p class="sub">본인 구글 계정으로 로그인하세요.</p><button class="btn pri" data-act="login">구글로 로그인</button></div>`;
-
+  : `<div class="lock card"><h1>나의 포털</h1><p class="sub">본인 구글 계정으로 로그인하세요.</p><button class="btn pri" data-act="login">구글로 로그인</button>
+  <h3 style="margin-top:22px">초대받으셨나요?</h3><p class="muted">카톡으로 받은 한나회·가족 초대 링크를 길게 눌러 복사한 뒤 아래에 붙여 넣으세요. (아이폰 홈 화면 앱은 링크 정보를 못 받아서 이 화면이 나올 수 있어요)</p>
+  <div class="row2"><input type="text" id="invPaste" placeholder="초대 링크 붙여넣기" aria-label="초대 링크"><button class="btn" data-act="invpaste">확인</button></div></div>`;
+const invPaste = () => {
+  const v = (val('invPaste') || '').trim(); if (!v) return toast('초대 링크를 붙여 넣어 주세요');
+  const m = v.match(/[?&](hanna|fam)=([A-Za-z0-9_-]+)/);
+  if (!m) return toast('링크에 초대 정보가 없어요. 한나회방 → 관리 → 링크 복사로 받은 링크인지 확인해 주세요');
+  try { localStorage.setItem(FIDKEY, m[2]); if (m[1] === 'hanna') localStorage.setItem('myportal-famkind', 'hanna'); else localStorage.removeItem('myportal-famkind'); } catch (e) {}
+  location.href = location.pathname + '?' + m[1] + '=' + m[2];
+};
 /* 오늘 */
 const routinesFor = s => Object.entries(S.routines).filter(([, r]) => (r.days || []).includes(parse(s).getDay())).sort((a, b) => (a[1].time || '').localeCompare(b[1].time || ''));
 const doneMap = s => (S.checks[s] && S.checks[s].done) || {};
@@ -1284,6 +1292,14 @@ const famParam = new URLSearchParams(location.search).get('fam');
 if (famParam) { try { localStorage.setItem(FIDKEY, famParam); localStorage.removeItem('myportal-famkind'); } catch (e) {} }
 const hannaParam = new URLSearchParams(location.search).get('hanna');
 if (hannaParam) { try { localStorage.setItem(FIDKEY, hannaParam); localStorage.setItem('myportal-famkind', 'hanna'); } catch (e) {} }
+/* 초대받은 기기: 아이폰 '홈 화면에 추가' 시 초대 정보가 이어지도록 manifest 시작 주소에 방 ID를 넣는다 */
+(() => { try {
+  const id = hannaParam || famParam; if (!id) return;
+  const k = hannaParam ? 'hanna' : 'fam', base = location.origin + location.pathname.replace(/[^/]*$/, '');
+  const mf = { name: k === 'hanna' ? '한나회' : '가족 숙제방', short_name: k === 'hanna' ? '한나회' : '숙제방', start_url: base + 'index.html?' + k + '=' + id, scope: base, display: 'standalone', background_color: '#F6F3EE', theme_color: '#F6F3EE',
+    icons: [{ src: base + 'icon-192.png', sizes: '192x192', type: 'image/png' }, { src: base + 'icon-512.png', sizes: '512x512', type: 'image/png' }] };
+  const l = document.querySelector('link[rel="manifest"]'); if (l) l.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(mf));
+} catch (e) {} })();
 const famKindH = () => localStorage.getItem('myportal-famkind') === 'hanna';
 const famIsH = () => Fam.doc ? Fam.doc.kind === 'hanna' : (Store.member && famKindH());
 const famPE = () => Object.entries(Fam.prayers).filter(([, p]) => !p.kind);
@@ -1368,8 +1384,11 @@ function famPublish(silent) {
   const h = HW(); if (!h) { if (!silent) toast('먼저 이번 주 주보를 올려 주세요'); return; }
   const j = JB();
   const data = { date: h.date, days: h.days, memory: h.memory || '', memoryAns: h.memoryAns || '', intro: h.intro || '', theme: j && j.family ? j.family.theme || '' : '', meal: j ? j.meal || [] : [], serm: j ? { am: j.am || [], pm: j.pm || [], pmq: j.pmq || null, family: j.family || null, news: j.news || [], sched: j.sched || [], church: j.church || [], saints: j.saints || [] } : null, at: Date.now() };
-  if (Fam.admin && (Fam.refs || Store.mode === 'local')) famPut('weeks', h.date, data);
-  if (Store.mode === 'cloud' && !Store.member) [(S.settings.family || {}).id, (S.settings.hroom || {}).id].filter(x => x && x !== Fam.id).forEach(x => Store.fs.collection('families').doc(x).collection('weeks').doc(h.date).set(clean(data)).catch(e => console.warn('weeks', e.code)));
+  /* 한나회방에는 핵심 정리(정답 요지)를 보내지 않는다 — 성경구절만 */
+  const hData = { ...data, days: Object.fromEntries(Object.entries(data.days || {}).map(([d, D]) => [d, { ...D, qs: (D.qs || []).map(({ sum, ...q }) => q) }])) };
+  const hId = (S.settings.hroom || {}).id;
+  if (Fam.admin && (Fam.refs || Store.mode === 'local')) famPut('weeks', h.date, famIsH() ? hData : data);
+  if (Store.mode === 'cloud' && !Store.member) [(S.settings.family || {}).id, hId].filter(x => x && x !== Fam.id).forEach(x => Store.fs.collection('families').doc(x).collection('weeks').doc(h.date).set(clean(x === hId ? hData : data)).catch(e => console.warn('weeks', e.code)));
   if (!silent) toast('이번 주 숙제를 가족에게 보냈습니다');
 }
 const famMembers = () => Object.entries((Fam.doc || {}).members || {}).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
@@ -1385,7 +1404,7 @@ function vFam() {
   const wait = member && Store.personal === 'wait' ? '<p class="muted" style="margin:0 0 10px">운동·할 일·일기 같은 나만의 기능은 관리자가 포털을 한 번 열면 자동으로 열립니다.</p>' : '';
   if (Fam.state !== 'ready') return member ? (famKindH() ? hWord(famGate()) : famGate()) : famSetup();
   const H = famIsH(), nReq = famReqs().filter(([, p]) => !p.answered).length;
-  const tabs = H ? (Fam.admin ? [['hw', '숙제'], ['pray', '중보기도'], ['admin', '관리' + (Object.keys(Fam.joins).length || nReq ? ' ●' : '')]] : [['duty', '봉사'], ['hw', '숙제'], ['sun', '⛪ 주일'], ['pray', '중보기도'], ['note', '공지'], ['acct', hIsTreas() ? '회계 ✏️' : '회계']])
+  const tabs = H ? (Fam.admin ? [['hw', '숙제'], ['talk', '주일 발표'], ['pray', '중보기도'], ['admin', '관리' + (Object.keys(Fam.joins).length || nReq ? ' ●' : '')]] : [['duty', '봉사'], ['hw', '숙제'], ['sun', '⛪ 주일'], ['talk', '주일 발표'], ['pray', '중보기도'], ['note', '공지'], ['acct', hIsTreas() ? '회계 ✏️' : '회계']])
     : [['hw', '숙제'], ['sun', '⛪ 주일'], ['show', '함께 보기'], ['talk', '주일 발표'], ['pray', '기도제목'], ['board', '현황']].concat(Store.member ? [['pets', '🐾 반려동물']] : []).concat(Fam.admin ? [['admin', '관리' + (Object.keys(Fam.joins).length ? ' ●' : '')]] : []);
   if (!tabs.some(([k]) => k === famTab)) famTab = tabs[0][0];
   const acts = famMembers().filter(([m]) => famCanAct(m));
@@ -1578,22 +1597,23 @@ function famPresenters(w) {
 const famTalkWeek = () => { if (famWeek && Fam.weeks[famWeek]) return famWeek; return Object.keys(Fam.weeks).sort().filter(k => addDays(k, 7) <= today()).pop() || famWeekId(); };
 function famTalk() {
   const w = famTalkWeek(); if (!w) return noWeek();
-  const W = Fam.weeks[w], ds = famDays(w), ms = famMembers(), R = famPresenters(w), rv = famRv() !== 'never';
+  const W = Fam.weeks[w], ds = famDays(w), ms = famMembers(), R = famPresenters(w), rv = famRv() !== 'never', H = famIsH(), HL = H ? hLA(w) : null;
   let slot = 0; const plan = [];
   const body = ds.map(d => { const D = W.days[d], dp = R.unit === 'day' ? R.at(slot++) : null; if (dp) plan.push([d, dp]);
     return `<section class="card talkday"><div class="hd"><h2>${d} · ${esc(D.range)}</h2>${dp ? `<span>발표 ${chipOf(dp)}</span>` : ''}</div>
       ${D.qs.map((q, i) => { const k = d + '-' + i, qp = R.unit === 'q' ? R.at(slot++) : dp; if (R.unit === 'q' && qp) plan.push([d.replace('요일', '') + ' ' + (i + 1) + '번', qp]);
         const order = ms.map(([m]) => m).sort((a, b) => (b === qp) - (a === qp));
-        const ans = order.map(m => { const t = (famAns(w, m).a[k] || '').trim(); return t ? `<div class="note${m === qp ? ' lead' : ''}">${chipOf(m)}${esc(t)}</div>` : ''; }).join('');
+        const ans = H ? ((t => t ? `<div class="note${Fam.me === qp ? ' lead' : ''}"><b>내 답</b> ${esc(t)}</div>` : '')((HL.a[k] || '').trim()))
+          : order.map(m => { const t = (famAns(w, m).a[k] || '').trim(); return t ? `<div class="note${m === qp ? ' lead' : ''}">${chipOf(m)}${esc(t)}</div>` : ''; }).join('');
         return `<div class="phr"><div class="m" style="color:var(--ink);font-weight:700">${i + 1}. ${esc(q.q)}${R.unit === 'q' && qp ? ' ' + chipOf(qp) : ''}</div>
-          ${ans || '<p class="muted">아직 적은 답이 없습니다.</p>'}
-          ${rv ? (famOpen['t' + k] || famOpen.tall ? verseHtml(q) : `<button class="btn sm noprint" data-act="famopen" data-k="t${k}">정답 펼치기</button>`) : ''}</div>`; }).join('')}</section>`; }).join('');
+          ${ans || `<p class="muted">${H ? '이 폰에 적은 내 답이 없습니다.' : '아직 적은 답이 없습니다.'}</p>`}
+          ${rv ? (famOpen['t' + k] || famOpen.tall ? verseHtml(H ? { ...q, sum: '' } : q) : `<button class="btn sm noprint" data-act="famopen" data-k="t${k}">${H ? '구절 펼치기' : '정답 펼치기'}</button>`) : ''}</div>`; }).join('')}</section>`; }).join('');
   const who = {}; plan.forEach(([x, m]) => (who[m] = who[m] || []).push(x.replace('요일', '')));
   const ctl = Fam.admin ? `<div class="noprint"><div class="pills"><span class="muted" style="align-self:center">나누기</span>${[['day', '요일별'], ['q', '문항별']].map(([k, n]) => `<button data-act="famunit" data-k="${k}" aria-pressed="${R.unit === k}">${n}</button>`).join('')}<button data-act="famshift">순서 한 칸 돌리기</button></div>
     <div class="pills"><span class="muted" style="align-self:center">발표하는 사람</span>${ms.map(([m, o]) => `<button data-act="famskip" data-id="${esc(m)}" aria-pressed="${!R.skip.includes(m)}">${esc(o.name)}</button>`).join('')}</div></div>` : '';
-  return `<div class="talk"><section class="card"><div class="hd"><div><h2>주일 발표 · ${md(w)} 주보 숙제</h2><span class="muted">한 주 동안 적은 답을 한 번에 봅니다 · 발표 순서는 매주 자동으로 돌아갑니다</span><div class="noprint" style="margin-top:6px">${famWeekSel(w)}</div></div>
-      <div class="row2 noprint">${rv ? `<button class="btn sm${famOpen.tall ? ' on' : ''}" data-act="famopen" data-k="tall">정답 모두 펼치기</button>` : ''}<button class="btn sm" data-act="famfull">전체 화면</button><button class="btn sm" data-act="famprint">인쇄·PDF</button></div></div>
-    <ul>${R.list.map(m => `<li class="li"><span class="tx"><span class="t">${chipOf(m)} ${esc((who[m] || []).join(', ') || '이번 주 발표 없음')}</span></span><small class="muted">숙제 ${ds.filter(d => famDayDone(w, m, d)).length}/${ds.length}</small></li>`).join('')}</ul>${ctl}</section>
+  return `<div class="talk"><section class="card"><div class="hd"><div><h2>주일 발표 · ${md(w)} 주보 숙제</h2><span class="muted">${H ? '이 폰에 적은 내 답과 성경구절을 한 화면에 봅니다 · 내 답은 다른 분께 보이지 않습니다 · 발표 순서는 매주 자동으로 돌아갑니다' : '한 주 동안 적은 답을 한 번에 봅니다 · 발표 순서는 매주 자동으로 돌아갑니다'}</span><div class="noprint" style="margin-top:6px">${famWeekSel(w)}</div></div>
+      <div class="row2 noprint">${rv ? `<button class="btn sm${famOpen.tall ? ' on' : ''}" data-act="famopen" data-k="tall">${H ? '구절 모두 펼치기' : '정답 모두 펼치기'}</button>` : ''}<button class="btn sm" data-act="famfull">전체 화면</button><button class="btn sm" data-act="famprint">인쇄·PDF</button></div></div>
+    <ul>${R.list.map(m => `<li class="li"><span class="tx"><span class="t">${chipOf(m)} ${esc((who[m] || []).join(', ') || '이번 주 발표 없음')}</span></span>${H ? (m === Fam.me ? '<small class="muted">나</small>' : '') : `<small class="muted">숙제 ${ds.filter(d => famDayDone(w, m, d)).length}/${ds.length}</small>`}</li>`).join('')}</ul>${ctl}</section>
     ${body}
     ${W.memory ? `<section class="card talkday"><h2>이번 주 암송구절</h2><p>${esc(W.memory)}</p>${W.memoryAns && rv ? (famOpen.tall || famOpen.tmem ? `<p><b>${esc(W.memoryAns)}</b></p>` : '<button class="btn sm noprint" data-act="famopen" data-k="tmem">정답 펼치기</button>') : ''}</section>` : ''}</div>`;
 }
@@ -2821,6 +2841,7 @@ document.addEventListener('click', async e => {
   if (/^pet_/.test(a) && await petAction(a, id, k, b)) return;
   switch (a) {
     case 'login': login(); break;
+    case 'invpaste': invPaste(); break;
     case 'logout': { const u = firebase.auth().currentUser; if (u && u.isAnonymous && !confirm('이름으로 들어온 경우, 로그아웃하면 다시 들어가기 요청을 하고 승인을 받아야 합니다. 로그아웃할까요?')) break; firebase.auth().signOut(); break; }
     case 'anonlogin': anonLogin(); break;
     case 'routine': { const dm = { ...doneMap(today()) }; if (b.checked) dm[id] = true; else delete dm[id]; put('checks', today(), { done: dm }); break; }
